@@ -3,13 +3,38 @@
 fetch -> convert -> quantize -> benchmark -> validate -> gate -> deploy -> catalog
 """
 import datetime as dt
+import hashlib
 import json
 import time
 from pathlib import Path
 
 from .config import ROOT, gguf_path, variants
+from .gate import choose, evaluate, preference_order
 from .metrics import agreement
 from .tools import sha256
+
+
+class JudgeCache:
+    """Judge scores on disk, keyed by judge model, question and answer, so a rerun resumes instead of re-judging.
+
+    Identical answers (common for Q8_0 vs F16) are scored once. Failed scores (None) are not kept.
+    """
+
+    def __init__(self, path, model):
+        self.path, self.model = path, model
+        self.data = json.loads(path.read_text()) if path.exists() else {}
+
+    def _key(self, question, answer):
+        return hashlib.sha256(f"{self.model}\0{question}\0{answer}".encode("utf-8")).hexdigest()
+
+    def get(self, question, answer):
+        return self.data.get(self._key(question, answer))
+
+    def put(self, question, answer, score):
+        if score is None:
+            return
+        self.data[self._key(question, answer)] = score
+        self.path.write_text(json.dumps(self.data))
 
 
 def now():
@@ -129,15 +154,33 @@ def validate(run):
             print(f"  {name} vs {ref}: exact match {a['exact_match']:.0%}, "
                   f"diverged in the first 10 words on {a['early_divergence']:.0%} of prompts")
 
+    run.state["prompt_set"] = {"file": vt["prompts"], "count": len(prompts),
+                               "categories": {r["id"]: r.get("category", "other") for r in prompts}}
     if run.judge and vt.get("judge", True):
         text = {r["id"]: r["prompt"] for r in prompts}
+        cache = JudgeCache(run.wd / f"judge_cache{'-dryrun' if run.tools.dry_run else ''}.json",
+                           getattr(run.judge, "model", "dry-run"))
         for name in variants(run.t):
-            print(f"  Judging {name}")
-            scores = [run.judge.score(text[i], ans) for i, ans in answers[name].items()]
-            ok = [x for x in scores if x is not None]
-            run.v(name)["quality"] = {"mean": round(sum(ok) / len(ok), 2) if ok else None,
-                                      "scored": len(ok), "unparseable": len(scores) - len(ok)}
-            print(f"    mean score {run.v(name)['quality']['mean']}")
+            todo = sum(cache.get(text[i], a) is None for i, a in answers[name].items())
+            print(f"  Judging {name}: {len(answers[name]) - todo} cached, {todo} to score")
+            scores, t0, done = {}, time.time(), 0
+            for i, ans in answers[name].items():
+                s = cache.get(text[i], ans)
+                if s is None:
+                    s = run.judge.score(text[i], ans)
+                    cache.put(text[i], ans, s)
+                    done += 1
+                    if done % 10 == 0 or done == todo:
+                        left = (time.time() - t0) / done * (todo - done)
+                        print(f"    {done}/{todo} scored, about {left / 60:.0f} min left")
+                scores[i] = s
+            ok = [x for x in scores.values() if x is not None]
+            mean = sum(ok) / len(ok) if ok else None
+            sd = (sum((x - mean) ** 2 for x in ok) / (len(ok) - 1)) ** 0.5 if len(ok) > 1 else None
+            run.v(name)["quality"] = {"mean": round(mean, 2) if ok else None, "sd": round(sd, 2) if sd else sd,
+                                      "scored": len(ok), "unparseable": len(scores) - len(ok), "scores": scores}
+            print(f"    mean score {run.v(name)['quality']['mean']} (sd {run.v(name)['quality']['sd']}, "
+                  f"{len(ok)} of {len(scores)} scored)")
             if len(ok) < len(scores) / 2:
                 # A broken judge (bad key, wrong model, empty replies) must not look like "not judged, pass".
                 raise SystemExit(f"The judge scored only {len(ok)} of {len(scores)} answers for {name}. "
@@ -148,44 +191,35 @@ def validate(run):
 
 
 def gate(run):
-    """Go/no-go for every candidate variant, then pick the one to promote."""
+    """Go/no-go for every candidate variant, then pick the one to promote.
+
+    The judge's paired quality drop decides; early divergence is a warning when judged, a blocker when not.
+    See delivery/gate.py.
+    """
     g = run.t["gate"]
     ref = variants(run.t)[0]
-    ref_q = run.v(ref).get("quality", {}).get("mean")
+    cats = run.state.get("prompt_set", {}).get("categories")
+    marks = {"pass": "ok  ", "fail": "FAIL", "warn": "warn", "skip": "--  "}
     decisions = {}
     for name in variants(run.t)[1:]:
-        v = run.v(name)
-        checks = []
-        q = v.get("quality", {}).get("mean")
-        if q is not None and ref_q is not None:
-            drop = ref_q - q
-            checks.append(("quality drop vs reference", drop <= g["max_quality_drop"],
-                           f"{drop:+.2f} points (limit {g['max_quality_drop']})"))
-        else:
-            checks.append(("quality drop vs reference", None, "not judged"))
-        ed = v.get("agreement", {}).get("early_divergence")
-        checks.append(("early divergence from reference", ed is not None and ed <= g["max_early_divergence"],
-                       f"{ed:.0%} of prompts (limit {g['max_early_divergence']:.0%})" if ed is not None else "missing"))
-        gen = v.get("bench", {}).get("gen_tps")
-        checks.append(("generation speed", gen is not None and gen >= g["min_generation_tps"],
-                       f"{gen:.1f} tok/s (minimum {g['min_generation_tps']})" if gen else "missing"))
-        size = v.get("size_gb")
-        checks.append(("fits memory budget", size is not None and size <= g["max_size_gb"],
-                       f"{size:.2f} GB (limit {g['max_size_gb']})" if size else "missing"))
-        passed = all(c[1] is not False for c in checks) and all(c[1] is not None for c in checks[1:])
-        decisions[name] = {"pass": passed, "checks": [{"check": c, "pass": p, "detail": d} for c, p, d in checks]}
+        passed, checks, stats = evaluate(run.v(name), run.v(ref), g, cats)
+        decisions[name] = {"pass": passed, "checks": checks}
+        if stats and stats["n"]:
+            decisions[name]["quality_drop"] = {k: (round(v, 3) if isinstance(v, float) else
+                                                   [round(x, 3) for x in v] if k == "ci95" else v)
+                                               for k, v in stats.items() if k != "by_category"}
+            decisions[name]["quality_drop"]["by_category"] = {
+                c: {"n": s["n"], "drop": round(s["drop"], 3)} for c, s in stats.get("by_category", {}).items()}
         print(f"  {name}: {'GO' if passed else 'NO-GO'}")
-        for c, p, d in checks:
-            mark = "ok  " if p else ("--  " if p is None else "FAIL")
-            print(f"    [{mark}] {c}: {d}")
+        for c in checks:
+            print(f"    [{marks[c['status']]}] {c['check']}: {c['detail']}")
 
     passing = [n for n, d in decisions.items() if d["pass"]]
-    prefer = g.get("prefer", "smallest")
-    key = {"smallest": lambda n: run.v(n)["size_gb"],
-           "fastest": lambda n: -run.v(n)["bench"]["gen_tps"],
-           "best_quality": lambda n: -(run.v(n).get("quality", {}).get("mean") or 0)}[prefer]
-    chosen = min(passing, key=key) if passing else None
-    run.state["gate"] = {"decisions": decisions, "promoted": chosen, "prefer": prefer, "decided": now()}
+    order = preference_order(g.get("prefer", "smallest"))
+    chosen = choose(passing, run.state["variants"], order)
+    run.state["gate"] = {"decisions": decisions, "promoted": chosen, "prefer": order, "decided": now()}
+    if chosen and len(passing) > 1:
+        print(f"  {len(passing)} variants passed; choosing by {' > '.join(order)}")
     print(f"  Promote: {chosen or 'nothing (no variant passed)'}")
 
 
@@ -199,7 +233,7 @@ def deploy(run):
         print(f"  Stopping the earlier endpoint (pid {pid_file.read_text().strip()})")
         run.tools.stop_server(pid=pid_file.read_text().strip())
         pid_file.unlink()
-        time.sleep(2)  # let Windows release the port
+    run.tools.free_port(sv["port"])  # waits for the old server to let go; stops a leftover llama-server if needed
     log = run.wd / f"serve-{chosen}.log"
     print(f"  Serving {chosen} on port {sv['port']} ({sv['parallel']} parallel slots)")
     proc = run.tools.start_server(run.path(chosen), sv["port"], sv["parallel"], sv["ctx_per_slot"], log)
@@ -243,6 +277,8 @@ def catalog(run):
             "file": p.name, "sha256": sha256(p) if p.exists() else None, "size_gb": v.get("size_gb"),
             "generation_tps": v.get("bench", {}).get("gen_tps"), "prefill_tps": v.get("bench", {}).get("prefill_tps"),
             "quality": v.get("quality", {}).get("mean"),
+            "quality_drop": decisions.get(name, {}).get("quality_drop", {}).get("drop"),
+            "quality_drop_ci95": decisions.get(name, {}).get("quality_drop", {}).get("ci95"),
             "early_divergence": v.get("agreement", {}).get("early_divergence"),
             "updated": now(), "dry_run": run.tools.dry_run,
         })

@@ -34,7 +34,7 @@ def cmd_run(args):
             judge = DryRunJudge()
         else:
             from delivery.judge import Judge
-            judge = Judge(settings["judge_model"], settings["judge_base_url"])
+            judge = Judge(settings["judge_model"], settings["judge_base_url"], rpm=settings.get("judge_rpm", 18))
 
     stages = STAGES
     if args.stages:
@@ -98,12 +98,15 @@ def cmd_status(args):
         print(f"No {path.name} yet. Run a delivery first.")
         return
     cat = yaml.safe_load(path.read_text()) or {}
-    print(f"{'Model':<28} {'Variant':<8} {'Status':<9} {'Size GB':>8} {'Gen tok/s':>10} {'Quality':>8} {'Early div':>10}")
+    print(f"{'Model':<28} {'Variant':<8} {'Status':<9} {'Size GB':>8} {'Gen tok/s':>10} {'Quality':>8} {'Drop (95% CI)':>22} {'Early div':>10}")
     for m in cat.get("models", []):
         q = f"{m['quality']:.2f}" if m.get("quality") is not None else "-"
         ed = f"{m['early_divergence']:.0%}" if m.get("early_divergence") is not None else "-"
         gen = f"{m['generation_tps']:.1f}" if m.get("generation_tps") else "-"
-        print(f"{m['name']:<28} {m['variant']:<8} {m['status']:<9} {m.get('size_gb') or 0:>8.2f} {gen:>10} {q:>8} {ed:>10}")
+        ci = m.get("quality_drop_ci95")
+        drop = (f"{m['quality_drop']:+.2f}" + (f" ({ci[0]:+.2f} to {ci[1]:+.2f})" if ci else "")
+                if m.get("quality_drop") is not None else "-")
+        print(f"{m['name']:<28} {m['variant']:<8} {m['status']:<9} {m.get('size_gb') or 0:>8.2f} {gen:>10} {q:>8} {drop:>22} {ed:>10}")
 
 
 def main():

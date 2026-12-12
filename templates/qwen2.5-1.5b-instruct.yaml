@@ -13,7 +13,7 @@ build:
   quants: [Q8_0, Q4_K_M]       # candidate variants to build and validate
 
 validate:
-  prompts: eval/prompts.jsonl  # fixed, versioned set: same prompts every run
+  prompts: eval/prompts.jsonl  # fixed, versioned set: same 120 prompts every run, 8 categories
   max_tokens: 200
   judge: true                  # score answers with an LLM judge (needs OPENROUTER_API_KEY); false = skip
 
@@ -21,11 +21,14 @@ benchmark:
   reps: 5                      # llama-bench repetitions per variant
 
 gate:
-  max_quality_drop: 0.5        # judge points (1-10) a variant may lose vs. the reference
-  max_early_divergence: 0.30   # share of prompts allowed to diverge from the reference in the first 10 words
+  max_quality_drop: 0.5        # judge points (1-10) a variant may lose vs. the reference, paired by prompt. This decides.
+  require_confident_quality: false  # true = also block when the 95% interval of the drop reaches past the limit
+  max_early_divergence: 0.30   # share of prompts that reword the reference within 10 words: a warning when judged,
+                               # a blocker only with --skip-judge (then it is the only quality signal)
   min_generation_tps: 20       # tokens/s for one user on the target hardware
   max_size_gb: 12              # must fit the GPU memory budget with room for the KV cache
-  prefer: smallest             # among variants that pass: smallest | fastest | best_quality
+  prefer: smallest             # among variants that pass: smallest | fastest | best_quality, or a list such as
+                               # [fastest, smallest]; the unlisted ones break ties in that order
 
 serve:
   port: 8081

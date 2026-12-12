@@ -17,15 +17,15 @@ fetch -> convert -> quantize -> benchmark -> validate -> gate -> deploy -> catal
 | quantize | Builds each candidate variant (for example Q8_0 and Q4_K_M) with `llama-quantize` |
 | benchmark | Measures generation and prefill speed on the target GPU with `llama-bench` |
 | validate | Answers a fixed, versioned prompt set with every variant (greedy decoding), compares each to the reference, and optionally scores quality with an LLM judge |
-| gate | Go/no-go per variant: quality drop, early divergence from the reference, speed, memory budget; picks the variant to promote |
+| gate | Go/no-go per variant: judged quality drop vs the reference (with a 95% interval), speed, memory budget; early divergence is a warning, or a blocker when there are no judge scores; picks the variant to promote |
 | deploy | Serves the promoted variant with `llama-server` (OpenAI-compatible) and runs a smoke test |
 | catalog | Records every variant's source commit, license, file hash, metrics and status in `catalog.yaml` |
 
 Each run also writes `runs/<time>-<model>.json` with how long every stage took, so launches can be planned and tracked
 against actuals.
 
-> **Status:** pipeline built and tested end to end in dry-run mode. First real results on an AMD Radeon 8060S
-> (Vulkan) coming next. Companion to [llm-cost-optimizer](https://github.com/Stalldini2022/llm-cost-optimizer), which
+> **Status:** first real run done on an AMD Radeon 8060S (Vulkan llama.cpp, build 12977); it led to the gate change
+> described under [What the first run taught](#what-the-first-run-taught). A rerun on the larger prompt set is next. Companion to [llm-cost-optimizer](https://github.com/Stalldini2022/llm-cost-optimizer), which
 > measured inference cost and performance; this repo covers getting a model safely into service.
 
 ## The template
@@ -42,14 +42,50 @@ To launch another model, copy the template and change `source`. Thresholds stay 
 
 ## How validation works
 
-1. Every variant answers the same 30 prompts (`eval/prompts.jsonl`) with greedy decoding and a fixed seed.
+1. Every variant answers the same 120 prompts (`eval/prompts.jsonl`) with greedy decoding and a fixed seed. They
+   cover eight categories: code, reasoning, factual, instruction-following, math, summarization, explanation and
+   writing.
 2. **Agreement with the reference:** for each prompt, how many leading words match the full-precision answer.
    "Early divergence" is the share of prompts where a variant departs within the first 10 words.
 3. **Quality (optional):** an LLM judge scores every answer 1–10, using the same single-answer method as the
-   llm-cost-optimizer study. The gate compares each variant's mean against the reference's.
+   llm-cost-optimizer study. Scores are kept per prompt.
 
-Agreement catches *change*; the judge estimates whether the change *matters*. That project found two judges can
-disagree sharply, so judge scores here are one signal among several, not the whole gate.
+## How the gate decides
+
+- **Quality drop decides.** For each prompt, the gate takes the reference's score minus the variant's, then averages
+  those differences. Pairing by prompt removes the spread between easy and hard prompts, so the comparison is
+  tighter than comparing two averages. The gate reports a 95% confidence interval for the drop and how many prompts
+  got worse, better or stayed the same. A variant passes when the average drop is within `max_quality_drop`.
+- **A wide interval is a warning,** not a failure, unless `require_confident_quality: true`. It means the prompt set
+  can't yet tell a small drop from noise.
+- **Per-category drops** past the limit are flagged as warnings (for example, a variant that holds up overall but
+  slips on math).
+- **Early divergence is a warning when the judge ran.** Rewording an answer is not the same as a worse answer.
+  With `--skip-judge` there is no quality signal, so divergence becomes a blocker again.
+- **Speed and size** still block.
+- **Choosing among GO variants:** `prefer` sets the order (`smallest`, `fastest`, `best_quality`, or a list such as
+  `[fastest, smallest]`). The ones not listed break ties in that order, then the variant name, so the choice is
+  stable.
+
+Agreement catches *change*; the judge estimates whether the change *matters*. The llm-cost-optimizer project found
+two judges can disagree sharply, so the interval and warnings are there to keep a small difference from being
+over-read.
+
+## What the first run taught
+
+Qwen2.5-1.5B-Instruct on the Radeon 8060S, 30 prompts, judged by one LLM judge:
+
+| Variant | Size | Gen tok/s | Judge mean | Exact match | Early divergence |
+| --- | --- | --- | --- | --- | --- |
+| F16 (reference) | | 67.5 | 6.93 | | |
+| Q8_0 | 1.65 GB | 119.9 | 6.97 | 27% | 7% |
+| Q4_K_M | 0.99 GB | 177.4 | 6.90 | 0% | 57% |
+
+The old gate treated early divergence as a hard limit (30%), so it blocked Q4_K_M even though the judge saw no
+quality drop. That looked like a false negative: greedy decoding from slightly different weights picks a different
+first few words, and the rest of the answer follows a different path while staying just as good. So the gate now
+lets the judge decide and treats divergence as a warning. 30 prompts was also too few to tell a small difference
+from noise, so the set grew to 120 and the gate reports an interval.
 
 ## Setup (Windows)
 
@@ -92,12 +128,20 @@ python deliver.py status
 python deliver.py stop templates\qwen2.5-1.5b-instruct.yaml
 ```
 
-Rerun part of a launch with `--from validate` or `--stages gate,catalog`. Skip judge scores with `--skip-judge`.
+Rerun part of a launch with `--from validate` or `--stages gate,catalog`. Skip judge scores with `--skip-judge`
+(then early divergence blocks again).
+
+With 120 prompts the judge scores up to 360 answers (one per answer per variant). Calls are paced to `judge_rpm` in
+`settings.yaml` (default 18 a minute, under OpenRouter's limit of 20 for new accounts), so a judged validate takes
+about 15 to 20 minutes. If the judge is rate limited anyway, it waits as long as the server asks and tries again.
+Scores are cached in `work/<model>/judge_cache.json`, keyed by judge model, prompt and answer. An answer that is the
+same across variants is scored only once, and a rerun after a stop picks up where it left off.
 
 ## Tests
 
-`python -m pytest tests` runs the metrics, the judge parser, and the whole pipeline in dry-run mode, including a gate
-that blocks every variant.
+`python -m pytest tests` runs the metrics, the judge parser, the gate rules (judge decides, divergence as warning or
+fallback blocker, the confidence interval, tie-breaks) and the whole pipeline in dry-run mode, including a gate that
+blocks every variant.
 
 ## Roadmap
 
