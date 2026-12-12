@@ -32,7 +32,8 @@ gate:
 
 serve:
   port: 8081
-  parallel: 4                  # concurrent slots; the perf lab found batching free up to 4 on the AMD GPU
+  parallel: 8                  # concurrent slots: the capacity sweep found 8 users within the SLO at 372 tok/s
+                               # (short prompts); see docs/capacity-plan.md
   ctx_per_slot: 4096
 
 capacity:                      # used by: python deliver.py loadtest / capacity (see docs/capacity-plan.md)

@@ -6,6 +6,7 @@ Every input that is an assumption (power draw, electricity price, hardware price
 """
 import json
 import math
+import re
 from pathlib import Path
 
 DEFAULTS = {
@@ -119,6 +120,11 @@ def devices_needed(peak_users, planned_concurrency):
     return math.ceil(peak_users / planned_concurrency) if planned_concurrency else None
 
 
+def _short(model):
+    """llama-server reports the model file path as its id; keep just the file name."""
+    return re.split(r"[\\/]", str(model))[-1]
+
+
 def _f(x, fmt="{:.1f}", dash="-"):
     return dash if x is None else fmt.format(x)
 
@@ -135,7 +141,7 @@ def report(results, cfg, meta, peak_users=None):
     L = ["# Capacity report", ""]
     if any(m.get("dry_run") for m in meta):
         L += ["> **DRY RUN: simulated server, every number below is fake.**", ""]
-    L += ["Source runs: " + ", ".join(f"`{Path(m['file']).name}` ({m.get('model')}"
+    L += ["Source runs: " + ", ".join(f"`{Path(m['file']).name}` ({_short(m.get('model'))}"
                                       + (f", {m['parallel_slots']} slots)" if m.get("parallel_slots") else ")")
                                       for m in meta), "",
           "**SLO** (every condition must hold at a load, and at every lighter load, for it to count):",

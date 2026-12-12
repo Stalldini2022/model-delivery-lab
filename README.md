@@ -164,8 +164,8 @@ capacity math.
 
 - **Platform qualification:** run the same template on an NVIDIA H100 as a "new GPU platform" and write a go/no-go
   qualification report against the AMD baseline.
-- **Capacity plan:** load-test tool and plan written ([docs/capacity-plan.md](docs/capacity-plan.md)); measured
-  results pending the first sweep.
+- **Capacity plan:** done for the laptop ([docs/capacity-plan.md](docs/capacity-plan.md)): 8 users within the SLO
+  at `-np 8` with short prompts, 2 with long prompts. Next: a measured H100 curve to replace the estimates.
 - **Incident game day:** break the serving path on purpose and write the postmortem and triage runbook.
 - **Delivery plan:** the critical path and dependency graph for onboarding a model onto new hardware, with planned
   vs. actual stage times from `runs/`.
