@@ -1,0 +1,244 @@
+"""The delivery stages. Each reads and updates one state file, so any stage can be rerun on its own.
+
+fetch -> convert -> quantize -> benchmark -> validate -> gate -> deploy -> catalog
+"""
+import datetime as dt
+import json
+from pathlib import Path
+
+from .config import ROOT, gguf_path, variants
+from .metrics import agreement
+from .tools import sha256
+
+
+def now():
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+class Run:
+    """Holds the template, tools and the persisted state for one model."""
+
+    def __init__(self, template, settings, tools, wd, judge=None):
+        self.t, self.s, self.tools, self.wd, self.judge = template, settings, tools, wd, judge
+        self.state_file = wd / ("state_dryrun.json" if tools.dry_run else "state.json")
+        self.state = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
+        self.state.setdefault("template", template["name"])
+        self.state.setdefault("variants", {})
+        self.state.setdefault("history", [])
+
+    def save(self):
+        self.state_file.write_text(json.dumps(self.state, indent=2))
+
+    def v(self, name):
+        return self.state["variants"].setdefault(name, {})
+
+    def path(self, variant):
+        p = gguf_path(self.wd, self.t, variant)
+        return p.with_name(p.stem + "-dryrun.gguf") if self.tools.dry_run else p
+
+    def size_gb(self, variant):
+        if self.tools.dry_run:
+            return self.tools.size_gb(self.path(variant))
+        return self.path(variant).stat().st_size / 1e9
+
+
+# ---------------------------------------------------------------- stages
+
+def fetch(run):
+    src = run.t["source"]
+    dest = run.wd / ("hf-dryrun" if run.tools.dry_run else "hf")
+    print(f"  Downloading {src['hf_repo']} @ {src.get('revision', 'main')}")
+    info = run.tools.fetch(src["hf_repo"], src.get("revision", "main"), dest)
+    run.state["source"] = {"hf_repo": src["hf_repo"], "commit": info["commit"], "license": src.get("license"),
+                           "local_dir": str(dest), "fetched": now()}
+    print(f"  Pinned to commit {info['commit'][:12]}")
+
+
+def convert(run):
+    ref = variants(run.t)[0]
+    hf_dir = run.state.get("source", {}).get("local_dir")
+    if not hf_dir:
+        raise SystemExit("Run the fetch stage first.")
+    out = run.path(ref)
+    print(f"  Converting Hugging Face weights to {out.name}")
+    run.tools.convert(hf_dir, out, outtype=ref.lower())
+    run.v(ref).update({"file": str(out), "size_gb": round(run.size_gb(ref), 3), "built": now()})
+
+
+def quantize(run):
+    ref, *quants = variants(run.t)
+    src = run.path(ref)
+    if not src.exists():
+        raise SystemExit("Run the convert stage first.")
+    for q in quants:
+        out = run.path(q)
+        print(f"  Quantizing to {q}")
+        run.tools.quantize(src, out, q)
+        run.v(q).update({"file": str(out), "size_gb": round(run.size_gb(q), 3), "built": now()})
+
+
+def benchmark(run):
+    for name in variants(run.t):
+        p = run.path(name)
+        if not p.exists():
+            raise SystemExit(f"{p.name} is missing; run convert/quantize first.")
+        print(f"  Benchmarking {name}")
+        r = run.tools.bench(p, run.t["benchmark"].get("reps", 5))
+        run.v(name)["bench"] = {k: round(v, 2) for k, v in r.items()}
+        print(f"    {r.get('gen_tps', 0):.1f} tok/s generation, {r.get('prefill_tps', 0):,.0f} tok/s prefill")
+
+
+def _load_prompts(run):
+    path = ROOT / run.t["validate"]["prompts"]
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return rows
+
+
+def validate(run):
+    """Answer the fixed prompts with every variant (greedy), compare to the reference, optionally judge."""
+    prompts = _load_prompts(run)
+    vt = run.t["validate"]
+    port = run.t["serve"]["port"] + 1   # separate port so a deployed endpoint can keep running
+    ref = variants(run.t)[0]
+    answers = {}
+    for name in variants(run.t):
+        p = run.path(name)
+        if not p.exists():
+            raise SystemExit(f"{p.name} is missing; run convert/quantize first.")
+        print(f"  Validating {name} on {len(prompts)} prompts")
+        log = run.wd / f"validate-{name}.log"
+        proc = run.tools.start_server(p, port, 1, 4096, log)
+        try:
+            load_s = run.tools.wait_ready(port, proc)
+            outs = {}
+            for row in prompts:
+                outs[row["id"]] = run.tools.chat(port, row["prompt"], vt.get("max_tokens", 200))["text"]
+        finally:
+            run.tools.stop_server(proc)
+        answers[name] = outs
+        run.v(name)["load_seconds"] = round(load_s, 1)
+        (run.wd / f"answers-{name}{'-dryrun' if run.tools.dry_run else ''}.json").write_text(
+            json.dumps(outs, indent=2))
+
+    for name in variants(run.t):
+        a = agreement(answers[ref], answers[name])
+        run.v(name)["agreement"] = {k: (round(v, 3) if isinstance(v, float) else v)
+                                    for k, v in a.items() if k != "rows"}
+        if name != ref:
+            print(f"  {name} vs {ref}: exact match {a['exact_match']:.0%}, "
+                  f"diverged in the first 10 words on {a['early_divergence']:.0%} of prompts")
+
+    if run.judge and vt.get("judge", True):
+        text = {r["id"]: r["prompt"] for r in prompts}
+        for name in variants(run.t):
+            print(f"  Judging {name}")
+            scores = [run.judge.score(text[i], ans) for i, ans in answers[name].items()]
+            ok = [x for x in scores if x is not None]
+            run.v(name)["quality"] = {"mean": round(sum(ok) / len(ok), 2) if ok else None,
+                                      "scored": len(ok), "unparseable": len(scores) - len(ok)}
+            print(f"    mean score {run.v(name)['quality']['mean']}")
+    else:
+        for name in variants(run.t):
+            run.v(name)["quality"] = {"mean": None, "note": "not judged"}
+
+
+def gate(run):
+    """Go/no-go for every candidate variant, then pick the one to promote."""
+    g = run.t["gate"]
+    ref = variants(run.t)[0]
+    ref_q = run.v(ref).get("quality", {}).get("mean")
+    decisions = {}
+    for name in variants(run.t)[1:]:
+        v = run.v(name)
+        checks = []
+        q = v.get("quality", {}).get("mean")
+        if q is not None and ref_q is not None:
+            drop = ref_q - q
+            checks.append(("quality drop vs reference", drop <= g["max_quality_drop"],
+                           f"{drop:+.2f} points (limit {g['max_quality_drop']})"))
+        else:
+            checks.append(("quality drop vs reference", None, "not judged"))
+        ed = v.get("agreement", {}).get("early_divergence")
+        checks.append(("early divergence from reference", ed is not None and ed <= g["max_early_divergence"],
+                       f"{ed:.0%} of prompts (limit {g['max_early_divergence']:.0%})" if ed is not None else "missing"))
+        gen = v.get("bench", {}).get("gen_tps")
+        checks.append(("generation speed", gen is not None and gen >= g["min_generation_tps"],
+                       f"{gen:.1f} tok/s (minimum {g['min_generation_tps']})" if gen else "missing"))
+        size = v.get("size_gb")
+        checks.append(("fits memory budget", size is not None and size <= g["max_size_gb"],
+                       f"{size:.2f} GB (limit {g['max_size_gb']})" if size else "missing"))
+        passed = all(c[1] is not False for c in checks) and all(c[1] is not None for c in checks[1:])
+        decisions[name] = {"pass": passed, "checks": [{"check": c, "pass": p, "detail": d} for c, p, d in checks]}
+        print(f"  {name}: {'GO' if passed else 'NO-GO'}")
+        for c, p, d in checks:
+            mark = "ok  " if p else ("--  " if p is None else "FAIL")
+            print(f"    [{mark}] {c}: {d}")
+
+    passing = [n for n, d in decisions.items() if d["pass"]]
+    prefer = g.get("prefer", "smallest")
+    key = {"smallest": lambda n: run.v(n)["size_gb"],
+           "fastest": lambda n: -run.v(n)["bench"]["gen_tps"],
+           "best_quality": lambda n: -(run.v(n).get("quality", {}).get("mean") or 0)}[prefer]
+    chosen = min(passing, key=key) if passing else None
+    run.state["gate"] = {"decisions": decisions, "promoted": chosen, "prefer": prefer, "decided": now()}
+    print(f"  Promote: {chosen or 'nothing (no variant passed)'}")
+
+
+def deploy(run):
+    chosen = run.state.get("gate", {}).get("promoted")
+    if not chosen:
+        raise SystemExit("Nothing to deploy: no variant passed the gate.")
+    sv = run.t["serve"]
+    log = run.wd / f"serve-{chosen}.log"
+    print(f"  Serving {chosen} on port {sv['port']} ({sv['parallel']} parallel slots)")
+    proc = run.tools.start_server(run.path(chosen), sv["port"], sv["parallel"], sv["ctx_per_slot"], log)
+    load_s = run.tools.wait_ready(sv["port"], proc)
+    smoke = run.tools.chat(sv["port"], "Reply with the single word: ready", 8)
+    ok = bool(smoke["text"].strip())
+    pid = getattr(proc, "pid", None)
+    run.state["deployment"] = {"variant": chosen, "port": sv["port"], "pid": pid, "status": "serving" if ok else "failed",
+                               "endpoint": f"http://127.0.0.1:{sv['port']}/v1", "load_seconds": round(load_s, 1),
+                               "smoke_test": smoke["text"][:80], "deployed": now(), "log": str(log)}
+    if pid:
+        (run.wd / "server.pid").write_text(str(pid))
+    print(f"  Endpoint {run.state['deployment']['endpoint']} (OpenAI-compatible). Smoke test: {'passed' if ok else 'FAILED'}")
+    if run.tools.dry_run:
+        run.tools.stop_server(proc)
+
+
+def catalog(run):
+    """Record every variant, its artifact hash, metrics and status in catalog.yaml."""
+    import yaml
+    cat_path = Path(run.s.get("catalog_dir") or ROOT) / ("catalog_dryrun.yaml" if run.tools.dry_run else "catalog.yaml")
+    cat = yaml.safe_load(cat_path.read_text()) if cat_path.exists() else None
+    cat = cat or {"models": []}
+    promoted = run.state.get("gate", {}).get("promoted")
+    decisions = run.state.get("gate", {}).get("decisions", {})
+    deployed = run.state.get("deployment", {})
+    entries = [m for m in cat["models"] if m.get("name") != run.t["name"]]
+    ref = variants(run.t)[0]
+    for name in variants(run.t):
+        v = run.v(name)
+        p = run.path(name)
+        status = ("reference" if name == ref else
+                  "serving" if deployed.get("variant") == name and deployed.get("status") == "serving" else
+                  "promoted" if name == promoted else
+                  "passed" if decisions.get(name, {}).get("pass") else "rejected")
+        entries.append({
+            "name": run.t["name"], "variant": name, "status": status,
+            "source": run.state.get("source", {}).get("hf_repo"),
+            "commit": run.state.get("source", {}).get("commit"),
+            "license": run.state.get("source", {}).get("license"),
+            "file": p.name, "sha256": sha256(p) if p.exists() else None, "size_gb": v.get("size_gb"),
+            "generation_tps": v.get("bench", {}).get("gen_tps"), "prefill_tps": v.get("bench", {}).get("prefill_tps"),
+            "quality": v.get("quality", {}).get("mean"),
+            "early_divergence": v.get("agreement", {}).get("early_divergence"),
+            "updated": now(), "dry_run": run.tools.dry_run,
+        })
+    cat["models"] = entries
+    cat_path.write_text(yaml.safe_dump(cat, sort_keys=False))
+    print(f"  Wrote {cat_path.name}: {len(variants(run.t))} variants of {run.t['name']}")
+
+
+STAGE_FUNCS = {"fetch": fetch, "convert": convert, "quantize": quantize, "benchmark": benchmark,
+               "validate": validate, "gate": gate, "deploy": deploy, "catalog": catalog}

@@ -1,0 +1,30 @@
+{"id": "p01", "category": "explain", "prompt": "Explain how a refrigerator keeps food cold, step by step."}
+{"id": "p02", "category": "explain", "prompt": "Why is the sky blue? Answer for a curious 12-year-old."}
+{"id": "p03", "category": "explain", "prompt": "What is the difference between a virus and a bacterium?"}
+{"id": "p04", "category": "explain", "prompt": "Explain compound interest with a simple example."}
+{"id": "p05", "category": "explain", "prompt": "How does a vaccine teach the immune system to fight a disease?"}
+{"id": "p06", "category": "explain", "prompt": "What causes the seasons on Earth?"}
+{"id": "p07", "category": "code", "prompt": "Write a Python function that returns the n-th Fibonacci number iteratively."}
+{"id": "p08", "category": "code", "prompt": "Write a SQL query that finds the top 5 customers by total order amount from tables customers(id, name) and orders(id, customer_id, amount)."}
+{"id": "p09", "category": "code", "prompt": "Explain what this Python code does: [x*x for x in range(10) if x % 2 == 0]"}
+{"id": "p10", "category": "code", "prompt": "Write a Python function that checks whether a string is a palindrome, ignoring spaces and case."}
+{"id": "p11", "category": "code", "prompt": "What is the difference between a list and a tuple in Python?"}
+{"id": "p12", "category": "code", "prompt": "Write a bash command that counts the lines in every .txt file in the current folder."}
+{"id": "p13", "category": "math", "prompt": "A train travels 180 miles in 3 hours. What is its average speed in miles per hour? Show your work."}
+{"id": "p14", "category": "math", "prompt": "What is 15% of 240? Show your work."}
+{"id": "p15", "category": "math", "prompt": "If a shirt costs $40 after a 20% discount, what was the original price? Show your work."}
+{"id": "p16", "category": "math", "prompt": "Solve for x: 3x + 7 = 22. Show your work."}
+{"id": "p17", "category": "math", "prompt": "A recipe needs 3 eggs for 12 cookies. How many eggs for 30 cookies? Show your work."}
+{"id": "p18", "category": "summarize", "prompt": "Summarize in two sentences: Cloud computing lets companies rent servers, storage and software over the internet instead of buying and running their own hardware. It turns large upfront costs into ongoing usage-based costs, makes it easy to scale up or down, and shifts maintenance to the provider, though costs can grow quickly without careful monitoring."}
+{"id": "p19", "category": "summarize", "prompt": "Summarize the main idea of the saying 'measure twice, cut once' and when it applies at work."}
+{"id": "p20", "category": "summarize", "prompt": "List three pros and three cons of working remotely."}
+{"id": "p21", "category": "instruct", "prompt": "Write a short, polite email asking a coworker to review a document by Friday."}
+{"id": "p22", "category": "instruct", "prompt": "Give me a 5-item checklist for launching a new internal software tool."}
+{"id": "p23", "category": "instruct", "prompt": "Rewrite this sentence to be clearer: 'The meeting which was scheduled for the time after lunch has been moved to a later time that is tomorrow.'"}
+{"id": "p24", "category": "instruct", "prompt": "Suggest three names for a coffee shop that also sells books."}
+{"id": "p25", "category": "instruct", "prompt": "Explain the steps to change a flat tire."}
+{"id": "p26", "category": "reasoning", "prompt": "If all bloops are razzies and all razzies are lazzies, are all bloops lazzies? Explain."}
+{"id": "p27", "category": "reasoning", "prompt": "I have 3 apples. I eat one and buy two more. Then I give half of my apples away. How many do I have?"}
+{"id": "p28", "category": "reasoning", "prompt": "Which is heavier, a kilogram of feathers or a kilogram of steel? Explain."}
+{"id": "p29", "category": "knowledge", "prompt": "What is the capital of Australia, and why is it not Sydney?"}
+{"id": "p30", "category": "knowledge", "prompt": "Who wrote 'Pride and Prejudice' and roughly when was it published?"}

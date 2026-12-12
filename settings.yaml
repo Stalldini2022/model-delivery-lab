@@ -1,0 +1,7 @@
+# Machine-specific paths. Copy to settings.local.yaml to override without committing.
+
+llama_cpp_bin: C:\Tools\llama.cpp          # folder with llama-server, llama-bench, llama-quantize
+llama_cpp_src: C:\Tools\llama.cpp-src      # a clone of github.com/ggml-org/llama.cpp (for convert_hf_to_gguf.py)
+work_dir: work                             # downloads and built models (not committed)
+judge_model: openai/gpt-6-sol              # via OpenRouter; key read from OPENROUTER_API_KEY
+judge_base_url: https://openrouter.ai/api/v1

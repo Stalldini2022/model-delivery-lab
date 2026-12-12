@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+work/
+*.gguf
+*.log
+.pytest_cache/
+settings.local.yaml
+catalog_dryrun.yaml
+runs/*-dryrun.json

@@ -1,0 +1,33 @@
+# A model template: everything needed to take this model from raw weights to a gated endpoint.
+# Launching a new model = copying this file and changing the source.
+
+name: qwen2.5-1.5b-instruct
+
+source:
+  hf_repo: Qwen/Qwen2.5-1.5B-Instruct
+  revision: main               # pinned to an exact commit in the catalog after fetch
+  license: apache-2.0          # check before you ship anything
+
+build:
+  reference: F16               # full-precision baseline every variant is compared against
+  quants: [Q8_0, Q4_K_M]       # candidate variants to build and validate
+
+validate:
+  prompts: eval/prompts.jsonl  # fixed, versioned set: same prompts every run
+  max_tokens: 200
+  judge: true                  # score answers with an LLM judge (needs OPENROUTER_API_KEY); false = skip
+
+benchmark:
+  reps: 5                      # llama-bench repetitions per variant
+
+gate:
+  max_quality_drop: 0.5        # judge points (1-10) a variant may lose vs. the reference
+  max_early_divergence: 0.30   # share of prompts allowed to diverge from the reference in the first 10 words
+  min_generation_tps: 20       # tokens/s for one user on the target hardware
+  max_size_gb: 12              # must fit the GPU memory budget with room for the KV cache
+  prefer: smallest             # among variants that pass: smallest | fastest | best_quality
+
+serve:
+  port: 8081
+  parallel: 4                  # concurrent slots; the perf lab found batching free up to 4 on the AMD GPU
+  ctx_per_slot: 4096

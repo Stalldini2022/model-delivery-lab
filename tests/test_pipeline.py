@@ -1,0 +1,80 @@
+import copy
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from delivery.config import load_template  # noqa: E402
+from delivery.judge import parse_rating  # noqa: E402
+from delivery.metrics import agreement, matching_prefix  # noqa: E402
+from delivery.stages import STAGE_FUNCS, Run  # noqa: E402
+from delivery.tools import DryRunJudge, DryRunTools  # noqa: E402
+
+TEMPLATE = ROOT / "templates" / "qwen2.5-1.5b-instruct.yaml"
+
+
+def test_matching_prefix_ignores_case_and_punctuation():
+    assert matching_prefix("The sky is blue.", "the sky, is BLUE") == 4
+    assert matching_prefix("The sky is blue", "The sea is blue") == 1
+
+
+def test_agreement_counts_early_divergence():
+    ref = {"a": "one two three four five six seven eight nine ten eleven", "b": "same words here"}
+    out = {"a": "one two DIFFERENT four five six seven eight nine ten eleven", "b": "same words here"}
+    a = agreement(ref, out)
+    assert a["exact_match"] == 0.5
+    assert a["early_divergence"] == 0.5
+
+
+def test_parse_rating():
+    assert parse_rating("Good answer. Rating: [[8]]") == 8
+    assert parse_rating("Rating: [[11]]") is None
+    assert parse_rating("no rating") is None
+
+
+def _run(tmp_path, template=None):
+    t = template or load_template(TEMPLATE)
+    settings = {"work_dir": str(tmp_path), "catalog_dir": str(tmp_path)}
+    wd = tmp_path / t["name"]
+    wd.mkdir(parents=True, exist_ok=True)
+    return Run(t, settings, DryRunTools(settings), wd, DryRunJudge())
+
+
+def test_dry_run_pipeline_promotes_and_catalogs(tmp_path):
+    run = _run(tmp_path)
+    for stage in STAGE_FUNCS:
+        STAGE_FUNCS[stage](run)
+    assert run.state["gate"]["promoted"] in ("Q8_0", "Q4_K_M")
+    assert run.state["deployment"]["status"] == "serving"
+    import yaml
+    cat = yaml.safe_load((tmp_path / "catalog_dryrun.yaml").read_text())
+    statuses = {m["variant"]: m["status"] for m in cat["models"]}
+    assert statuses["F16"] == "reference"
+    assert "serving" in statuses.values()
+    assert all(m["sha256"] for m in cat["models"])
+
+
+def test_gate_blocks_slow_variants(tmp_path):
+    t = copy.deepcopy(load_template(TEMPLATE))
+    t["gate"]["min_generation_tps"] = 10_000
+    run = _run(tmp_path, t)
+    for stage in ["fetch", "convert", "quantize", "benchmark", "validate", "gate"]:
+        STAGE_FUNCS[stage](run)
+    assert run.state["gate"]["promoted"] is None
+    with pytest.raises(SystemExit):
+        STAGE_FUNCS["deploy"](run)
+
+
+def test_prefer_fastest(tmp_path):
+    t = copy.deepcopy(load_template(TEMPLATE))
+    t["gate"]["prefer"] = "fastest"
+    t["gate"]["max_early_divergence"] = 1.0
+    t["gate"]["max_quality_drop"] = 10
+    run = _run(tmp_path, t)
+    for stage in ["fetch", "convert", "quantize", "benchmark", "validate", "gate"]:
+        STAGE_FUNCS[stage](run)
+    assert run.state["gate"]["promoted"] == "Q4_K_M"
