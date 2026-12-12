@@ -46,3 +46,15 @@ capacity:                      # used by: python deliver.py loadtest / capacity 
   electricity_per_kwh: 0.18    # ASSUMPTION: roughly a US residential rate
   hardware_cost_usd: 2500      # ASSUMPTION: laptop price, spread over its life at 100% use
   hardware_life_years: 3
+
+gameday:                       # used by: python deliver.py monitor / drill / report (see docs/game-day-plan.md)
+  availability_slo: 0.99       # share of probes UP over the window; 99% of 30 days = 432 bad minutes of budget
+  slo_window_days: 30
+  probe_interval_s: 2
+  probe_timeout_s: 10          # no answer in 10 s counts as DOWN
+  slow_probe_s: 2.0            # a 32-token probe slower than this is DEGRADED
+  slow_decode_ratio: 0.5       # decode under half of the session's baseline is DEGRADED
+  canary_every: 5              # every 5th probe also sends a ~700-token prompt and checks which model answers
+  canary_tokens: 700
+  heal_after: 3                # monitor --heal: DOWN probes before it restarts by itself
+  recovered_after: 3           # UP probes in a row that count as recovered

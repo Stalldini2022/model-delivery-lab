@@ -37,6 +37,25 @@ class JudgeCache:
         self.path.write_text(json.dumps(self.data))
 
 
+def check_judge_coverage(name, scored, total):
+    """A broken judge (bad key, outage, empty replies) must not look like "not judged, pass": fail closed."""
+    if scored < total / 2:
+        raise SystemExit(f"The judge scored only {scored} of {total} answers for {name}. "
+                         "Check the key and judge_model, or rerun with --skip-judge.")
+
+
+def catalog_path(run):
+    return Path(run.s.get("catalog_dir") or ROOT) / ("catalog_dryrun.yaml" if run.tools.dry_run else "catalog.yaml")
+
+
+def record_deployment(run, record, keep=20):
+    """The live deployment, plus a short history that rollback walks back through."""
+    run.state["deployment"] = record
+    hist = run.state.setdefault("deployments", [])
+    hist.append(record)
+    del hist[:-keep]
+
+
 def now():
     return dt.datetime.now().isoformat(timespec="seconds")
 
@@ -181,10 +200,7 @@ def validate(run):
                                       "scored": len(ok), "unparseable": len(scores) - len(ok), "scores": scores}
             print(f"    mean score {run.v(name)['quality']['mean']} (sd {run.v(name)['quality']['sd']}, "
                   f"{len(ok)} of {len(scores)} scored)")
-            if len(ok) < len(scores) / 2:
-                # A broken judge (bad key, wrong model, empty replies) must not look like "not judged, pass".
-                raise SystemExit(f"The judge scored only {len(ok)} of {len(scores)} answers for {name}. "
-                                 "Check the key and judge_model, or rerun with --skip-judge.")
+            check_judge_coverage(name, len(ok), len(scores))
     else:
         for name in variants(run.t):
             run.v(name)["quality"] = {"mean": None, "note": "not judged"}
@@ -241,9 +257,10 @@ def deploy(run):
     smoke = run.tools.chat(sv["port"], "Reply with the single word: ready", 8)
     ok = bool(smoke["text"].strip())
     pid = getattr(proc, "pid", None)
-    run.state["deployment"] = {"variant": chosen, "port": sv["port"], "pid": pid, "status": "serving" if ok else "failed",
-                               "endpoint": f"http://127.0.0.1:{sv['port']}/v1", "load_seconds": round(load_s, 1),
-                               "smoke_test": smoke["text"][:80], "deployed": now(), "log": str(log)}
+    record_deployment(run, {"variant": chosen, "port": sv["port"], "pid": pid, "status": "serving" if ok else "failed",
+                            "parallel": sv["parallel"], "ctx_per_slot": sv["ctx_per_slot"],
+                            "endpoint": f"http://127.0.0.1:{sv['port']}/v1", "load_seconds": round(load_s, 1),
+                            "smoke_test": smoke["text"][:80], "deployed": now(), "log": str(log), "reason": "deploy"})
     if pid:
         (run.wd / "server.pid").write_text(str(pid))
     print(f"  Endpoint {run.state['deployment']['endpoint']} (OpenAI-compatible). Smoke test: {'passed' if ok else 'FAILED'}")
@@ -254,7 +271,7 @@ def deploy(run):
 def catalog(run):
     """Record every variant, its artifact hash, metrics and status in catalog.yaml."""
     import yaml
-    cat_path = Path(run.s.get("catalog_dir") or ROOT) / ("catalog_dryrun.yaml" if run.tools.dry_run else "catalog.yaml")
+    cat_path = catalog_path(run)
     cat = yaml.safe_load(cat_path.read_text()) if cat_path.exists() else None
     cat = cat or {"models": []}
     promoted = run.state.get("gate", {}).get("promoted")

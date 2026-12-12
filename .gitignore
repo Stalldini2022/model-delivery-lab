@@ -9,3 +9,5 @@ settings.local.yaml
 catalog_dryrun.yaml
 runs/*-dryrun.json
 runs/loadtest/*dryrun*
+runs/gameday/active-faults.json
+*.drill-bak
