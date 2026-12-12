@@ -233,7 +233,7 @@ def deploy(run):
         print(f"  Stopping the earlier endpoint (pid {pid_file.read_text().strip()})")
         run.tools.stop_server(pid=pid_file.read_text().strip())
         pid_file.unlink()
-        time.sleep(2)  # let Windows release the port
+    run.tools.free_port(sv["port"])  # waits for the old server to let go; stops a leftover llama-server if needed
     log = run.wd / f"serve-{chosen}.log"
     print(f"  Serving {chosen} on port {sv['port']} ({sv['parallel']} parallel slots)")
     proc = run.tools.start_server(run.path(chosen), sv["port"], sv["parallel"], sv["ctx_per_slot"], log)

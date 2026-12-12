@@ -115,6 +115,44 @@ class RealTools:
             sock.settimeout(1)
             return sock.connect_ex(("127.0.0.1", int(port))) == 0
 
+    @staticmethod
+    def port_owner(port):
+        """(pid, image name) of the process listening on 127.0.0.1:port, on Windows; (None, None) if unknown."""
+        if os.name != "nt":
+            return None, None
+        r = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, **TEXT)
+        for line in r.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[3] == "LISTENING" and parts[1].rsplit(":", 1)[-1] == str(port):
+                pid = parts[4]
+                t = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, **TEXT)
+                name = t.stdout.strip().split(",")[0].strip('"') if t.stdout.strip().startswith('"') else None
+                return pid, name
+        return None, None
+
+    def wait_port_free(self, port, timeout=30):
+        """True once nothing listens on the port. A killed server can hold it for a few seconds on Windows."""
+        t0 = time.time()
+        while self.port_in_use(port):
+            if time.time() - t0 > timeout:
+                return False
+            time.sleep(1)
+        return True
+
+    def free_port(self, port, timeout=30, grace=3):
+        """Make sure the endpoint port is free, stopping a leftover llama-server on it. Never kills anything else."""
+        if self.wait_port_free(port, timeout=grace):
+            return
+        pid, name = self.port_owner(port)
+        if pid and name and name.lower().startswith("llama-server"):
+            print(f"  Port {port} is held by a leftover llama-server (pid {pid}); stopping it")
+            self.stop_server(pid=pid)
+            if self.wait_port_free(port, timeout):
+                return
+        who = f" by {name or 'a process'} (pid {pid})" if pid else ""
+        raise SystemExit(f"Port {port} is still in use{who}. Stop it, e.g. taskkill /IM llama-server.exe /F, "
+                         "or set a different serve.port in the template.")
+
     def start_server(self, model_file, port, parallel, ctx_per_slot, log_file):
         if self.port_in_use(port):
             # Otherwise the old server answers /health and every request, and results are silently wrong.
@@ -166,9 +204,11 @@ class RealTools:
             return
         if pid:
             if os.name == "nt":
-                # Only kill it if that pid is still a llama-server (Windows reuses pids).
-                subprocess.run(["taskkill", "/PID", str(pid), "/FI", "IMAGENAME eq llama-server.exe", "/F"],
-                               capture_output=True)
+                # Only kill it if that pid is still a llama-server (Windows reuses pids). /T takes child processes too.
+                r = subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid), "/FI", "IMAGENAME eq llama-server.exe"],
+                                   capture_output=True, **TEXT)
+                if r.returncode != 0 or "SUCCESS" not in (r.stdout or "").upper():
+                    print(f"    (taskkill pid {pid}: {(r.stdout + r.stderr).strip()[:200] or 'no output'})")
             else:
                 try:
                     os.kill(int(pid), 15)
@@ -218,6 +258,9 @@ class DryRunTools(RealTools):
 
     def wait_ready(self, port, proc=None, timeout=300):
         return 0.5
+
+    def free_port(self, port, timeout=30, grace=3):
+        return None
 
     def chat(self, port, prompt, max_tokens, seed=42):
         v = getattr(self, "_serving", "F16")

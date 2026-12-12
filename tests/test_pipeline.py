@@ -103,3 +103,50 @@ def test_real_server_refuses_a_busy_port(tmp_path):
         port = sock.getsockname()[1]
         with pytest.raises(SystemExit, match="already in use"):
             RealTools({"llama_cpp_bin": str(tmp_path)}).start_server("m.gguf", port, 1, 4096, tmp_path / "s.log")
+
+
+class _PortTools:
+    """RealTools with the OS calls faked: the port stays busy until the owner is stopped."""
+
+    def __new__(cls, owner_name, frees_after_stop=True):
+        from delivery.tools import RealTools
+
+        class T(RealTools):
+            busy, stopped = True, []
+
+            def port_in_use(self, port):
+                return self.busy
+
+            def port_owner(self, port):
+                return "4242", owner_name
+
+            def stop_server(self, proc=None, pid=None):
+                self.stopped.append(pid)
+                if frees_after_stop:
+                    self.busy = False
+
+        t = T({"llama_cpp_bin": "."})
+        t.stopped = []
+        return t
+
+
+def test_free_port_stops_a_leftover_llama_server(monkeypatch):
+    monkeypatch.setattr("delivery.tools.time.sleep", lambda s: None)
+    t = _PortTools("llama-server.exe")
+    t.free_port(8081, timeout=1, grace=0)
+    assert t.stopped == ["4242"]
+
+
+def test_free_port_never_kills_another_program(monkeypatch):
+    monkeypatch.setattr("delivery.tools.time.sleep", lambda s: None)
+    t = _PortTools("postgres.exe")
+    with pytest.raises(SystemExit, match="postgres.exe"):
+        t.free_port(8081, timeout=0, grace=0)
+    assert t.stopped == []
+
+
+def test_free_port_gives_up_if_the_server_will_not_die(monkeypatch):
+    monkeypatch.setattr("delivery.tools.time.sleep", lambda s: None)
+    t = _PortTools("llama-server.exe", frees_after_stop=False)
+    with pytest.raises(SystemExit, match="still in use"):
+        t.free_port(8081, timeout=0, grace=0)
