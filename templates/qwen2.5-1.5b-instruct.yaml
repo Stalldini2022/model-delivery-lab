@@ -32,5 +32,17 @@ gate:
 
 serve:
   port: 8081
-  parallel: 4                  # concurrent slots; the perf lab found batching free up to 4 on the AMD GPU
+  parallel: 8                  # concurrent slots: the capacity sweep found 8 users within the SLO at 372 tok/s
+                               # (short prompts); see docs/capacity-plan.md
   ctx_per_slot: 4096
+
+capacity:                      # used by: python deliver.py loadtest / capacity (see docs/capacity-plan.md)
+  slo:
+    ttft_p95_s: 1.5            # time to first token, 95th percentile, including time queued for a slot
+    min_user_tps: 20           # per-user decode speed, 5th percentile: well above reading speed
+    max_error_rate: 0.0
+  headroom: 0.3                # plan to run at 70% of the most users the SLO allows
+  power_watts: 100             # ASSUMPTION: whole-laptop draw at the wall under GPU load; measure with a plug meter
+  electricity_per_kwh: 0.18    # ASSUMPTION: roughly a US residential rate
+  hardware_cost_usd: 2500      # ASSUMPTION: laptop price, spread over its life at 100% use
+  hardware_life_years: 3
