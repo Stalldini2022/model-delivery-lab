@@ -179,9 +179,10 @@ class RealTools:
 class DryRunTools(RealTools):
     """Same interface, no llama.cpp, no downloads. Numbers are fake."""
     dry_run = True
-    # Rough shape: size in GB, generation tok/s, prefill tok/s, quality loss, divergence rate
-    PROFILE = {"F16": (3.1, 70, 1900, 0.0, 0.0), "Q8_0": (1.6, 118, 2300, 0.05, 0.15),
-               "Q4_K_M": (1.0, 160, 2100, 0.35, 0.35), "Q6_K": (1.3, 135, 2150, 0.15, 0.25)}
+    # Rough shape: size in GB, generation tok/s, prefill tok/s, quality loss, early divergence rate.
+    # Shaped like the first real run: Q4_K_M rewords most answers early yet loses little judged quality.
+    PROFILE = {"F16": (3.1, 70, 1900, 0.0, 0.0), "Q8_0": (1.6, 118, 2300, 0.05, 0.07),
+               "Q4_K_M": (1.0, 160, 2100, 0.2, 0.55), "Q6_K": (1.3, 135, 2150, 0.1, 0.25)}
 
     def __init__(self, settings):
         self.s = settings
@@ -222,8 +223,9 @@ class DryRunTools(RealTools):
         v = getattr(self, "_serving", "F16")
         base = f"Here is a clear answer to: {prompt} " + " ".join(f"word{i}" for i in range(60))
         div = self.PROFILE[v][4]
-        if self.rng.random() < div:
-            cut = self.rng.randint(2, 9) if self.rng.random() < 0.5 else self.rng.randint(10, 50)
+        r = self.rng.random()
+        if v != "F16" and r < div + 0.2:   # early divergence at the variant's rate, plus some late divergence
+            cut = self.rng.randint(2, 9) if r < div else self.rng.randint(10, 50)
             ws = base.split()
             base = " ".join(ws[:cut] + ["different"] + ws[cut + 1:])
         return {"text": base, "seconds": 0.01, "tokens": max_tokens}
@@ -239,5 +241,5 @@ class DryRunJudge:
         self.rng = random.Random(11)
 
     def score(self, question, answer):
-        loss = 0.6 if "different" in answer else 0.0
+        loss = 0.3 if "different" in answer else 0.0
         return max(1.0, min(10.0, round(8 + self.rng.uniform(-1, 1) - loss)))

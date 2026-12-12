@@ -18,13 +18,103 @@
 {"id": "p18", "category": "summarize", "prompt": "Summarize in two sentences: Cloud computing lets companies rent servers, storage and software over the internet instead of buying and running their own hardware. It turns large upfront costs into ongoing usage-based costs, makes it easy to scale up or down, and shifts maintenance to the provider, though costs can grow quickly without careful monitoring."}
 {"id": "p19", "category": "summarize", "prompt": "Summarize the main idea of the saying 'measure twice, cut once' and when it applies at work."}
 {"id": "p20", "category": "summarize", "prompt": "List three pros and three cons of working remotely."}
-{"id": "p21", "category": "instruct", "prompt": "Write a short, polite email asking a coworker to review a document by Friday."}
-{"id": "p22", "category": "instruct", "prompt": "Give me a 5-item checklist for launching a new internal software tool."}
-{"id": "p23", "category": "instruct", "prompt": "Rewrite this sentence to be clearer: 'The meeting which was scheduled for the time after lunch has been moved to a later time that is tomorrow.'"}
-{"id": "p24", "category": "instruct", "prompt": "Suggest three names for a coffee shop that also sells books."}
-{"id": "p25", "category": "instruct", "prompt": "Explain the steps to change a flat tire."}
+{"id": "p21", "category": "instruction", "prompt": "Write a short, polite email asking a coworker to review a document by Friday."}
+{"id": "p22", "category": "instruction", "prompt": "Give me a 5-item checklist for launching a new internal software tool."}
+{"id": "p23", "category": "instruction", "prompt": "Rewrite this sentence to be clearer: 'The meeting which was scheduled for the time after lunch has been moved to a later time that is tomorrow.'"}
+{"id": "p24", "category": "instruction", "prompt": "Suggest three names for a coffee shop that also sells books."}
+{"id": "p25", "category": "instruction", "prompt": "Explain the steps to change a flat tire."}
 {"id": "p26", "category": "reasoning", "prompt": "If all bloops are razzies and all razzies are lazzies, are all bloops lazzies? Explain."}
 {"id": "p27", "category": "reasoning", "prompt": "I have 3 apples. I eat one and buy two more. Then I give half of my apples away. How many do I have?"}
 {"id": "p28", "category": "reasoning", "prompt": "Which is heavier, a kilogram of feathers or a kilogram of steel? Explain."}
-{"id": "p29", "category": "knowledge", "prompt": "What is the capital of Australia, and why is it not Sydney?"}
-{"id": "p30", "category": "knowledge", "prompt": "Who wrote 'Pride and Prejudice' and roughly when was it published?"}
+{"id": "p29", "category": "factual", "prompt": "What is the capital of Australia, and why is it not Sydney?"}
+{"id": "p30", "category": "factual", "prompt": "Who wrote 'Pride and Prejudice' and roughly when was it published?"}
+{"id": "p31", "category": "explain", "prompt": "Explain how a bicycle stays upright while it is moving."}
+{"id": "p32", "category": "explain", "prompt": "What is inflation, and why do prices usually rise over time?"}
+{"id": "p33", "category": "explain", "prompt": "Explain what DNS does when you type a website address into a browser."}
+{"id": "p34", "category": "explain", "prompt": "How do noise-cancelling headphones work?"}
+{"id": "p35", "category": "explain", "prompt": "Explain the difference between weather and climate."}
+{"id": "p36", "category": "explain", "prompt": "What does a CPU cache do, and why does it make programs faster?"}
+{"id": "p37", "category": "code", "prompt": "Write a Python function that merges two sorted lists into one sorted list without using sort()."}
+{"id": "p38", "category": "code", "prompt": "Write a JavaScript function that removes duplicate values from an array while keeping the original order."}
+{"id": "p39", "category": "code", "prompt": "Find the bug in this Python function and fix it:\n\ndef average(nums):\n    total = 0\n    for n in nums:\n        total += n\n    return total / len(nums) + 1"}
+{"id": "p40", "category": "code", "prompt": "Write a Python function that counts how many times each word appears in a string and returns a dictionary."}
+{"id": "p41", "category": "code", "prompt": "Write a SQL query that lists each department and its average salary from a table employees(id, name, department, salary), highest average first."}
+{"id": "p42", "category": "code", "prompt": "What is the difference between '==' and 'is' in Python? Give an example where they disagree."}
+{"id": "p43", "category": "code", "prompt": "Write a regular expression that matches a US ZIP code in either 12345 or 12345-6789 format, and explain each part."}
+{"id": "p44", "category": "code", "prompt": "Write a Python class Stack with push, pop and is_empty methods."}
+{"id": "p45", "category": "code", "prompt": "Explain what a race condition is and give a short example in pseudocode."}
+{"id": "p46", "category": "code", "prompt": "Write a Python function that reads a CSV file with columns name and score and returns the name with the highest score."}
+{"id": "p47", "category": "code", "prompt": "What does this command do? git log --oneline -n 5"}
+{"id": "p48", "category": "code", "prompt": "Write a Python function that returns True if a number is prime and False otherwise. Make it efficient for numbers up to one million."}
+{"id": "p49", "category": "math", "prompt": "A rectangle is 8 cm long and 5 cm wide. What are its area and perimeter? Show your work."}
+{"id": "p50", "category": "math", "prompt": "What is the average of 12, 15, 21 and 32? Show your work."}
+{"id": "p51", "category": "math", "prompt": "A car uses 6 liters of fuel per 100 km. How much fuel does it need for 350 km? Show your work."}
+{"id": "p52", "category": "math", "prompt": "If you invest $1,000 at 5% interest compounded yearly, how much do you have after 3 years? Show your work."}
+{"id": "p53", "category": "math", "prompt": "Convert 72 degrees Fahrenheit to Celsius. Show your work."}
+{"id": "p54", "category": "math", "prompt": "A store sells pencils at 3 for $1.20. How much do 10 pencils cost? Show your work."}
+{"id": "p55", "category": "math", "prompt": "Solve the system: x + y = 10 and x - y = 4. Show your work."}
+{"id": "p56", "category": "math", "prompt": "A bag has 4 red marbles and 6 blue marbles. If you pick one at random, what is the probability it is red? Show your work."}
+{"id": "p57", "category": "math", "prompt": "What is 2 to the power of 10, and what is the square root of 144? Show your work."}
+{"id": "p58", "category": "math", "prompt": "A worker earns $18 per hour and works 37.5 hours a week. What is their weekly pay before tax? Show your work."}
+{"id": "p59", "category": "reasoning", "prompt": "Tom is taller than Ana. Ana is taller than Raj. Who is the shortest? Explain."}
+{"id": "p60", "category": "reasoning", "prompt": "A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. How much does the ball cost? Explain your reasoning."}
+{"id": "p61", "category": "reasoning", "prompt": "If it takes 5 machines 5 minutes to make 5 widgets, how long would it take 100 machines to make 100 widgets? Explain."}
+{"id": "p62", "category": "reasoning", "prompt": "Some cats are black. All black things are visible at night only with a light. Does it follow that all cats need a light to be seen at night? Explain."}
+{"id": "p63", "category": "reasoning", "prompt": "A farmer has 17 sheep. All but 9 run away. How many sheep are left? Explain."}
+{"id": "p64", "category": "reasoning", "prompt": "What comes next in the sequence 2, 6, 12, 20, 30, ...? Explain the pattern."}
+{"id": "p65", "category": "reasoning", "prompt": "You are facing north. You turn right, then right again, then left. Which direction are you facing now? Explain."}
+{"id": "p66", "category": "reasoning", "prompt": "Mary's father has five daughters: Nana, Nene, Nini, Nono. What is the name of the fifth daughter? Explain."}
+{"id": "p67", "category": "reasoning", "prompt": "A meeting must include Alice and Bob. Alice is free Monday and Wednesday, Bob is free Tuesday and Wednesday, and the room is booked on Wednesday morning. When can they meet? Explain."}
+{"id": "p68", "category": "reasoning", "prompt": "If yesterday was Thursday, what day will it be three days after tomorrow? Explain."}
+{"id": "p69", "category": "reasoning", "prompt": "A server fails if either its power supply or its disk fails. The power supply fails 1% of days and the disk 2% of days, independently. Roughly how often does the server fail? Explain."}
+{"id": "p70", "category": "reasoning", "prompt": "Is the statement 'If it rains, the ground gets wet; the ground is wet, so it rained' a valid argument? Explain."}
+{"id": "p71", "category": "reasoning", "prompt": "Three friends split a $45 bill. One friend pays $20, another pays $15. How much should the third pay, and who owes whom if they want to split it evenly? Explain."}
+{"id": "p72", "category": "reasoning", "prompt": "A clock shows 3:15. What is the angle between the hour and minute hands? Explain."}
+{"id": "p73", "category": "reasoning", "prompt": "Which is the odd one out: apple, banana, carrot, cherry? Explain your choice."}
+{"id": "p74", "category": "factual", "prompt": "What is the largest planet in our solar system, and roughly how many Earths would fit inside it?"}
+{"id": "p75", "category": "factual", "prompt": "What is photosynthesis, and what are its main inputs and outputs?"}
+{"id": "p76", "category": "factual", "prompt": "Who was the first person to walk on the Moon, and in what year?"}
+{"id": "p77", "category": "factual", "prompt": "What is the boiling point of water at sea level in Celsius and Fahrenheit?"}
+{"id": "p78", "category": "factual", "prompt": "Name the three branches of the United States government and what each one does."}
+{"id": "p79", "category": "factual", "prompt": "What is the chemical formula for table salt, and what elements is it made of?"}
+{"id": "p80", "category": "factual", "prompt": "What is the longest river in Africa?"}
+{"id": "p81", "category": "factual", "prompt": "What does the abbreviation 'HTTP' stand for, and what is it used for?"}
+{"id": "p82", "category": "factual", "prompt": "What is the speed of light in a vacuum, approximately?"}
+{"id": "p83", "category": "factual", "prompt": "Which organ in the human body produces insulin?"}
+{"id": "p84", "category": "factual", "prompt": "What language is spoken in Brazil, and why?"}
+{"id": "p85", "category": "factual", "prompt": "What is the difference between an atom and a molecule?"}
+{"id": "p86", "category": "factual", "prompt": "Who painted the Mona Lisa?"}
+{"id": "p87", "category": "factual", "prompt": "How many bones are in the adult human body?"}
+{"id": "p88", "category": "factual", "prompt": "What is the smallest prime number?"}
+{"id": "p89", "category": "factual", "prompt": "What year did World War II end?"}
+{"id": "p90", "category": "instruction", "prompt": "List exactly three benefits of regular exercise as a numbered list. Do not add an introduction or conclusion."}
+{"id": "p91", "category": "instruction", "prompt": "Answer in one word only: what is the opposite of 'ancient'?"}
+{"id": "p92", "category": "instruction", "prompt": "Return a JSON object with the keys name, age and city for a fictional person. Output only the JSON."}
+{"id": "p93", "category": "instruction", "prompt": "Write a haiku about a server room. Follow the 5-7-5 syllable pattern."}
+{"id": "p94", "category": "instruction", "prompt": "Describe a cat in exactly two sentences."}
+{"id": "p95", "category": "instruction", "prompt": "Translate into French: 'Where is the train station?'"}
+{"id": "p96", "category": "instruction", "prompt": "Give me four bullet points on how to prepare for a job interview. Each bullet must be under ten words."}
+{"id": "p97", "category": "instruction", "prompt": "Write the word 'deploy' backwards, then use the original word in a sentence."}
+{"id": "p98", "category": "instruction", "prompt": "Reply only with 'yes' or 'no': is 17 an even number?"}
+{"id": "p99", "category": "instruction", "prompt": "Turn this list into a table with columns Item and Price: apples $3, bread $2.50, milk $1.99."}
+{"id": "p100", "category": "instruction", "prompt": "Write a one-sentence product description for a reusable water bottle, without using the letter 'z' or any exclamation marks."}
+{"id": "p101", "category": "instruction", "prompt": "Explain recursion to a beginner in under 50 words."}
+{"id": "p102", "category": "instruction", "prompt": "Rewrite the following in the passive voice: 'The team deployed the new model on Tuesday.'"}
+{"id": "p103", "category": "summarize", "prompt": "Summarize in one sentence: The company reported revenue of $4.2 billion for the quarter, up 12% from a year earlier, driven mainly by its cloud division. Operating costs rose 8% as it hired more engineers. The CEO said the firm would keep investing in data centers but expected margins to stay flat next year."}
+{"id": "p104", "category": "summarize", "prompt": "Summarize the key points of this email in three bullets: Hi team, the release planned for Thursday is moving to Monday because two tests are still failing on the payments service. Priya is fixing the tests and expects to finish by Friday. Please don't merge anything into main until she gives the all-clear. The customer demo on Tuesday is unaffected."}
+{"id": "p105", "category": "summarize", "prompt": "Give a one-paragraph summary: Honeybees communicate the location of food through the 'waggle dance'. A forager returning to the hive moves in a figure-eight pattern, and the angle of the straight run relative to vertical shows the direction of the food relative to the sun. The length of the waggle run indicates distance. Other bees follow the dancer and then fly out to find the source."}
+{"id": "p106", "category": "summarize", "prompt": "Summarize this incident report in two sentences: At 02:14 the API began returning errors for 30% of requests. On-call engineers found that a configuration change had cut the database connection pool from 100 to 10. The change was rolled back at 02:41 and error rates returned to normal by 02:45. No data was lost. A review step for configuration changes will be added."}
+{"id": "p107", "category": "summarize", "prompt": "What is the main argument of this paragraph, in one sentence? Many teams measure developer productivity by counting lines of code or tickets closed. These numbers are easy to collect but reward the wrong behavior: padding code, splitting tickets, and avoiding hard problems. Better measures look at outcomes, such as how quickly changes reach users and how often they cause failures."}
+{"id": "p108", "category": "summarize", "prompt": "Summarize for a busy manager in under 40 words: We tested two database options. Option A is 20% faster on reads but costs twice as much and needs a specialist to run. Option B is slower but our team already knows it, and it meets the performance target with room to spare."}
+{"id": "p109", "category": "summarize", "prompt": "Summarize the plot of the story of Goldilocks and the Three Bears in three sentences."}
+{"id": "p110", "category": "summarize", "prompt": "Summarize in two sentences: Quantization reduces the number of bits used to store a neural network's weights, for example from 16 bits to 4 bits. This makes the model smaller and often faster, especially when memory bandwidth is the bottleneck. The trade-off is some loss of accuracy, which varies by model and method and must be measured."}
+{"id": "p111", "category": "summarize", "prompt": "Extract the action items from these meeting notes as a list: Discussed Q3 roadmap. Sam will draft the hiring plan by next Wednesday. Budget is approved. Lee to schedule a vendor call. We agreed to revisit the pricing page after launch. Kim will send the summary to leadership."}
+{"id": "p112", "category": "summarize", "prompt": "Summarize the difference between these two options in one sentence each: Plan A: pay $10 per month, cancel anytime. Plan B: pay $100 per year upfront, no refunds."}
+{"id": "p113", "category": "writing", "prompt": "Write a short thank-you note to a mentor who helped you prepare for a career change."}
+{"id": "p114", "category": "writing", "prompt": "Write a two-sentence opening for a mystery story set in a lighthouse."}
+{"id": "p115", "category": "writing", "prompt": "Write a brief, friendly message telling a team that the office will be closed on Friday for maintenance."}
+{"id": "p116", "category": "writing", "prompt": "Write a four-line poem about the first snow of winter."}
+{"id": "p117", "category": "writing", "prompt": "Write a short LinkedIn-style post announcing that you finished an online course in data analysis."}
+{"id": "p118", "category": "writing", "prompt": "Write a polite reply declining a meeting invitation because of a schedule conflict, and suggest another time."}
+{"id": "p119", "category": "writing", "prompt": "Write a 50-word description of a cozy mountain cabin for a vacation rental listing."}
+{"id": "p120", "category": "writing", "prompt": "Write a short motivational message for someone starting their first week at a new job."}
