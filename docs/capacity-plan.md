@@ -4,9 +4,11 @@
 million tokens cost at that load, and what would the same exercise look like on H100s in a production inference
 service?
 
-**Status:** the method, SLO and cost model are final. The measured sections are **pending the first load-test run**;
-they get filled from `runs/loadtest/*.md`, which `deliver.py loadtest` writes. Everything labeled **Estimate** is
-arithmetic from specs and assumptions, not a measurement.
+**Answer (measured 2026-12-12):** with short prompts, one laptop serves **8 users at once within the SLO with `-np 8`**
+(372 output tok/s, 51 tok/s each), or 16 or more with `-np 16` at about 25 tok/s each. Long (~2,048-token) prompts
+cap at **2 users whatever the slot count**, because prefill sets TTFT. Cost is about **$0.08 to $0.24 per million
+output tokens** at the SLO limit including hardware, under the stated assumptions. Everything labeled **Estimate**
+is arithmetic from specs and assumptions, not a measurement.
 
 ## 1. The system under test
 
@@ -14,7 +16,7 @@ arithmetic from specs and assumptions, not a measurement.
 | --- | --- |
 | Model | Qwen2.5-1.5B-Instruct, Q4_K_M GGUF (0.99 GB), promoted by this repo's gate |
 | Server | llama.cpp `llama-server` build 12977, Vulkan, `-ngl 99`, OpenAI-compatible `/v1` |
-| Default config | `-np 4 -c 16384`: 4 parallel slots of 4,096 tokens each |
+| Config tested | `-np 4`, `8` and `16`, each slot 4,096 tokens (`-c` = slots x 4,096); the template had `-np 4` before this plan |
 | Hardware | AMD Radeon 8060S (integrated), 32 GB LPDDR5X-8000 shared, 16 GB assigned to the GPU, ~256 GB/s theoretical |
 | Single-stream baseline (`llama-bench`) | 177 tok/s generation, 3,582 tok/s prefill |
 
@@ -62,7 +64,7 @@ the variance of a short test.
   that shows up in TTFT.
 
 **Why concurrency past 4 matters:** the earlier llm-cost-optimizer study found aggregate throughput falling at batch 5
-in llama.cpp's Vulkan matrix-vector (MMVQ) path. The template's `parallel: 4` came from that finding. This sweep
+in llama.cpp's Vulkan matrix-vector (MMVQ) path. The template's earlier `parallel: 4` came from that finding. This sweep
 checks it end to end, through the server, and the report flags any step where adding users lowers aggregate
 throughput by more than 3% as a **cliff**.
 
@@ -70,40 +72,106 @@ throughput by more than 3% as a **cliff**.
 bursts), and short cells (tens of requests, so p95 at low concurrency rests on few samples). Power draw is assumed,
 not metered.
 
-## 4. Results (pending the first run)
+## 4. Results
 
-To fill from `runs/loadtest/*-np4.md`, `*-np8.md`, `*-np16.md`.
+Measured 2026-12-12 on the Radeon 8060S: one sweep per slot count (`-np 4`, `8`, `16`, each slot 4,096 tokens),
+output 256 tokens, 4 requests per user per cell, no errors in any cell. Source runs: `20261212-112149-sweep-np4`,
+`20261212-113436-sweep-np8`, `20261212-114642-sweep-np16` (JSON, CSV and capacity report in `runs/loadtest/`).
 
-### 4.1 Throughput curve, prompt ~256 tokens, output 256
+### 4.1 Throughput curve
 
-| Users | np=4 aggregate tok/s | np=4 TTFT p95 | np=8 aggregate tok/s | np=8 TTFT p95 | np=16 aggregate tok/s | np=16 TTFT p95 |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | | | | | | |
-| 2 | | | | | | |
-| 4 | | | | | | |
-| 5 | | | | | | |
-| 6 | | | | | | |
-| 8 | | | | | | |
-| 12 | | | | | | |
-| 16 | | | | | | |
+Each cell is aggregate output tok/s, then TTFT p95. **Bold** cells miss the SLO.
+
+**Short prompts (~256 tokens):**
+
+| Users | np=4 | np=8 | np=16 |
+| ---: | ---: | ---: | ---: |
+| 1 | 145.7 · 0.09 s | 133.3 · 0.10 s | 135.6 · 0.09 s |
+| 2 | 165.6 · 0.17 s | 141.8 · 0.17 s | 111.9 · 0.17 s |
+| 3 | 188.6 · 0.25 s | 170.3 · 0.24 s | 123.2 · 0.26 s |
+| 4 | 286.7 · 0.31 s | 190.5 · 0.32 s | 136.1 · 0.34 s |
+| 5 | **284.8 · 3.90 s** | 191.8 · 0.40 s | 143.1 · 0.43 s |
+| 6 | **286.4 · 3.89 s** | 215.2 · 0.48 s | 170.2 · 0.49 s |
+| 7 | **282.4 · 3.97 s** | 265.3 · 0.57 s | 164.3 · 0.56 s |
+| 8 | **282.4 · 3.96 s** | 371.5 · 0.65 s | 202.8 · 0.64 s |
+| 10 | **281.9 · 7.69 s** | **368.2 · 6.19 s** | 238.7 · 0.86 s |
+| 12 | **283.9 · 7.56 s** | **368.9 · 6.19 s** | 287.0 · 0.99 s |
+| 16 | **282.0 · 11.27 s** | **368.5 · 6.21 s** | 378.4 · 1.28 s |
+
+Per-user decode speed (p50) with every slot busy: 77.8 tok/s at np=4, 51.5 at np=8, 25.1 at np=16.
+
+**Long prompts (~2,048 tokens):**
+
+| Users | np=4 | np=8 | np=16 |
+| ---: | ---: | ---: | ---: |
+| 1 | 96.9 · 0.93 s | 100.4 · 0.65 s | 100.1 · 0.68 s |
+| 2 | 132.1 · 1.25 s | 133.1 · 1.25 s | 133.3 · 1.26 s |
+| 3 | **131.2 · 1.50 s** | **140.0 · 1.52 s** | **153.5 · 1.54 s** |
+| 4 | **169.1 · 1.97 s** | **167.9 · 1.97 s** | **167.0 · 1.97 s** |
+| 5 | **168.7 · 4.92 s** | **148.6 · 2.47 s** | **156.6 · 2.52 s** |
+| 6 | **168.5 · 6.52 s** | **159.6 · 3.02 s** | **152.7 · 3.05 s** |
+| 8 | **169.3 · 7.57 s** | **193.3 · 4.00 s** | **157.4 · 4.08 s** |
+| 12 | **167.5 · 13.17 s** | **193.2 · 11.57 s** | **179.9 · 6.18 s** |
+| 16 | **167.5 · 19.25 s** | **193.7 · 13.59 s** | **194.2 · 8.00 s** |
+
+(7 and 10 users omitted here; they are in the CSVs. At np=16, per-user p5 also drops below 20 tok/s from 10 users.)
 
 ### 4.2 Capacity answer
 
-| Config | Prompt | Max users within SLO | Aggregate tok/s there | First miss and why | Planned users (30% headroom) | Cliff? |
+| Config | Prompt | Max users within SLO | Aggregate tok/s there | First miss and why | Planned users (30% headroom) | Cliff flagged |
 | --- | --- | ---: | ---: | --- | ---: | --- |
-| np=4 | ~256 | | | | | |
-| np=4 | ~2,048 | | | | | |
-| np=8 | ~256 | | | | | |
-| np=8 | ~2,048 | | | | | |
-| np=16 | ~256 | | | | | |
-| np=16 | ~2,048 | | | | | |
+| np=4 | ~256 | 4 | 286.7 | 5 users: TTFT p95 3.90 s (queued for a slot) | 2 (165.6 tok/s) | none |
+| np=4 | ~2,048 | 2 | 132.1 | 3 users: TTFT p95 1.503 s | 1 (96.9) | none |
+| np=8 | ~256 | 8 | 371.5 | 10 users: TTFT p95 6.19 s (queued) | 5 (191.8) | none |
+| np=8 | ~2,048 | 2 | 133.1 | 3 users: TTFT p95 1.52 s | 1 (100.4) | 4 -> 5 users, -11% |
+| np=16 | ~256 | 16 or more (not reached) | 378.4 | none up to 16 | 10 (238.7) | 1 -> 2, -17%; 6 -> 7, -3% |
+| np=16 | ~2,048 | 2 | 133.3 | 3 users: TTFT p95 1.54 s | 1 (100.1) | 4 -> 5 users, -6% |
 
-**Recommendation:** pending. The decision this section makes is which `-np` to ship in the template, and how many
-users to admit per server before queueing or shedding load.
+### 4.3 What the curves say
 
-**What to expect (Estimate):** with 4 slots, users 5 and up must queue, so TTFT p95 should jump right after 4 users
-whatever the kernel does. With 8 or 16 slots the queue moves out, and the question becomes whether per-user speed
-and aggregate throughput hold up past batch 4 or fall off the MMVQ cliff.
+1. **Short prompts scale with slots, up to a ceiling of about 375 tok/s.** With every slot busy, aggregate output was
+   287 tok/s at np=4, 372 at np=8 and 378 at np=16. From 8 to 16 slots, twice the users got the same total
+   throughput, each at half the speed (51.5 to 25.1 tok/s). So the GPU tops out near 375 tok/s for this model, about
+   2.1 to 2.6 times single-stream speed. That is far below its raw compute, so the limit appears to be how well the
+   batched Q4_K kernels on the Vulkan backend use the GPU (an inference from the numbers, not a profile). np=16 met
+   the SLO at 16 users, the most tested, so its true limit is higher. But its per-user speed (25 tok/s, p5 as low as
+   20.7 at 7 users) sits close to the 20 tok/s floor, and the floor, not TTFT, will probably be what it hits first.
+2. **Long prompts cap at 2 users whatever the slot count.** Prefill is the binding constraint. One 2,048-token
+   prompt takes about 0.6 s to prefill at roughly 3,500 tok/s. When three arrive close together, the last waits
+   for the other two, which puts TTFT p95 right at the 1.5 s line (1.50 to 1.54 s in all three configs). More
+   slots can't help, because the prefills share one GPU. At np=16, from 10 users the long prefills also slow every
+   decode stream below the 20 tok/s floor.
+3. **A 4-slot server shows a queueing staircase.** Past 4 users, the extra users wait for a whole request to finish
+   before they get a slot. TTFT p95 jumps to about 3.9 s at 5 to 8 users, which is one request time (256 tokens at
+   about 77 tok/s, plus prefill). It reaches about 7.6 s at 10 to 12 users (two request times) and 11.3 s at 16
+   (three). At 5 and 6 users the median stays at 0.3 s while p95 jumps, because only the queued requests wait.
+   np=8 shows the same step at 10 users (about 6.2 s, one request time at 51 tok/s). Under overload, TTFT grows in
+   whole multiples of the service time, not gradually.
+4. **The 4 -> 5 user dip on long prompts may be the batch-5 cliff, and may not be.** At np=8 and np=16, aggregate
+   throughput fell 11% and 6% going from 4 to 5 users with long prompts. That is where llm-cost-optimizer found a
+   throughput cliff in llama.cpp's Vulkan matrix-vector (MMVQ) path, so it is a natural **hypothesis**. Against
+   it, the short-prompt runs at the same slot counts show no drop from 4 to 5 users (190.5 to 191.8, and 136.1 to
+   143.1). So the dip could just as well come from a fifth long prefill crowding out decode steps. Telling the two
+   apart needs a decode-only test at batch 4, 5 and 6, or a profile.
+5. **Partly filled slot pools behave unevenly.** At np=8 and np=16, aggregate throughput with fewer users than slots
+   was well below the full-pool rate (for example np=16: 112 to 203 tok/s at 2 to 8 users). Per-user speed at 7
+   users (41 tok/s at np=8) was lower than at 8 (51.5). The 1 -> 2 user drop at np=16 (-17%) is the same effect.
+   The cause isn't established. Its practical effect is that a large slot pool costs per-user speed at light load.
+
+### 4.4 Recommendation
+
+| Workload mix | Setting | Admit per server | Why |
+| --- | --- | --- | --- |
+| Mostly short prompts, per-user speed matters (default) | **`-np 8`** | up to 8 at once | 372 tok/s, nearly the same as np=16, at 51 tok/s per user (2.5x the floor). Beyond 8 users, TTFT jumps to about 6 s, so a ninth user should be queued or routed elsewhere on purpose. |
+| Short prompts only, more users matter than speed | `-np 16` | up to 12, then extend the sweep | Meets the SLO at 16 users, but at about 25 tok/s per user, close to the floor. |
+| Any share of long prompts (over ~1,000 tokens) | either, plus admission control | at most 2 long prompts at once | Prefill caps long prompts at 2 users regardless of slots. Options: a separate long-prompt SLO (for example TTFT p95 <= 3 s, which would allow 5 users at np=8 or np=16); limiting concurrent long prefills; or smaller prefill chunks (llama-server's `-b`, default 2,048, caps how many prompt tokens join each step, which spreads a long prefill over several steps so decode keeps moving). The last option needs its own sweep. |
+| np=4 | not recommended | | Fewer users and less throughput than np=8. Its only advantage is per-user speed (78 tok/s). |
+
+The template's `serve.parallel` changes from 4 to **8** in this PR.
+
+**Next measurements:** np=16 at 24 and 32 users to find its real limit; a `-b 512` run on long prompts; a
+decode-only run at 4, 5 and 6 users to test the batch-5 hypothesis; and a plug-meter reading during the sweep to
+replace the 100 W assumption.
 
 ## 5. Cost per million tokens
 
@@ -119,11 +187,19 @@ Assumptions, all in the template and all printed beside each result:
 
 That makes **$0.018 per hour for power** and **$0.095 per hour for hardware**.
 
-| Aggregate output tok/s (illustrative) | Power only, per 1M output tokens | Power + hardware, per 1M output tokens |
-| ---: | ---: | ---: |
-| 177 (one user) | $0.028 | $0.18 |
-| 400 | $0.013 | $0.079 |
-| measured at planned load | pending | pending |
+Measured, at the SLO limit (most users within the SLO) and at the planned load (30% headroom):
+
+| Config | Prompt | Aggregate tok/s at SLO limit | Power only | Power + hardware | Power + hardware at planned load |
+| --- | --- | ---: | ---: | ---: | ---: |
+| np=4 | ~256 | 286.7 | $0.017 | $0.110 | $0.190 |
+| np=8 | ~256 | 371.5 | $0.014 | $0.085 | $0.164 |
+| np=16 | ~256 | 378.4 (limit not reached) | $0.013 | $0.083 | $0.132 |
+| np=4 / 8 / 16 | ~2,048 | 132 to 133 | $0.038 | $0.236 to $0.238 | about $0.31 to $0.32 |
+
+All per 1M output tokens. So **$0.08 to $0.24 per million output tokens including hardware** at the SLO limit,
+and $0.013 to $0.038 for electricity alone. Long prompts cost about 2.8x more per output token, because prefill uses
+GPU time that produces no output tokens. The hardware share assumes the laptop serves at that load 24 hours a day
+for 3 years, so real cost per token would be higher.
 
 The lesson that carries over: **cost per token is set by aggregate throughput at the load you can actually run within
 the SLO**, not by single-stream speed. A server that is fast for one user and idle the rest of the time is
@@ -141,6 +217,14 @@ how the same plan scales, with the reasoning shown so each estimate can be repla
 | Dense BF16 compute | — | ~990 TFLOPS | Sets the ceiling once batches are large |
 | Memory for KV cache | ~14 GB free | ~75 GB free after FP16 weights | ~2.6M tokens of KV at 28 KB/token: hundreds of concurrent long sessions |
 | Batching | llama.cpp slots, fixed `-np` | Continuous batching, paged KV | Batch sizes of 64 to 256 are normal |
+
+**What the laptop showed that carries over:** batching raised aggregate throughput only 2.1 to 2.6 times over a
+single stream before it leveled off near 375 tok/s, and long prompts were capped by prefill, not by slots. Engines
+built for continuous batching are designed to keep scaling to batches of 100 or more, which is the core assumption
+behind the estimates below and is still unmeasured here. Prefill as the binding constraint for long contexts carries
+over to any GPU. The usual levers at production scale are chunked prefill, separating prefill from decode, and
+prefix caching (this sweep deliberately defeated the prompt cache, so traffic with shared system prompts would see
+lower TTFT).
 
 **Single stream (Estimate):** at the same 68% bandwidth efficiency the ceiling would be about 2,300 tok/s for this
 model; in practice a 1.5B model is too small to keep an H100 busy for one user, and per-step overheads put
