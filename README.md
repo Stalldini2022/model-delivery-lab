@@ -129,8 +129,13 @@ python deliver.py stop templates\qwen2.5-1.5b-instruct.yaml
 ```
 
 Rerun part of a launch with `--from validate` or `--stages gate,catalog`. Skip judge scores with `--skip-judge`
-(then early divergence blocks again). With 120 prompts, the judge makes about 360 calls per run (one per answer
-per variant), so a judged validate takes noticeably longer and costs more than the 30-prompt version did.
+(then early divergence blocks again).
+
+With 120 prompts the judge scores up to 360 answers (one per answer per variant). Calls are paced to `judge_rpm` in
+`settings.yaml` (default 18 a minute, under OpenRouter's limit of 20 for new accounts), so a judged validate takes
+about 15 to 20 minutes. If the judge is rate limited anyway, it waits as long as the server asks and tries again.
+Scores are cached in `work/<model>/judge_cache.json`, keyed by judge model, prompt and answer. An answer that is the
+same across variants is scored only once, and a rerun after a stop picks up where it left off.
 
 ## Tests
 

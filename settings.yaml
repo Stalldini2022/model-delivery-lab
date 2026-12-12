@@ -5,3 +5,4 @@ llama_cpp_src: C:\Tools\llama.cpp-src      # a clone of github.com/ggml-org/llam
 work_dir: work                             # downloads and built models (not committed)
 judge_model: openai/gpt-6-sol              # via OpenRouter; key read from OPENROUTER_API_KEY
 judge_base_url: https://openrouter.ai/api/v1
+judge_rpm: 18                              # judge calls per minute; OpenRouter allows new accounts 20 for this model

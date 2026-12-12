@@ -34,7 +34,7 @@ def cmd_run(args):
             judge = DryRunJudge()
         else:
             from delivery.judge import Judge
-            judge = Judge(settings["judge_model"], settings["judge_base_url"])
+            judge = Judge(settings["judge_model"], settings["judge_base_url"], rpm=settings.get("judge_rpm", 18))
 
     stages = STAGES
     if args.stages:

@@ -3,6 +3,7 @@
 fetch -> convert -> quantize -> benchmark -> validate -> gate -> deploy -> catalog
 """
 import datetime as dt
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -11,6 +12,29 @@ from .config import ROOT, gguf_path, variants
 from .gate import choose, evaluate, preference_order
 from .metrics import agreement
 from .tools import sha256
+
+
+class JudgeCache:
+    """Judge scores on disk, keyed by judge model, question and answer, so a rerun resumes instead of re-judging.
+
+    Identical answers (common for Q8_0 vs F16) are scored once. Failed scores (None) are not kept.
+    """
+
+    def __init__(self, path, model):
+        self.path, self.model = path, model
+        self.data = json.loads(path.read_text()) if path.exists() else {}
+
+    def _key(self, question, answer):
+        return hashlib.sha256(f"{self.model}\0{question}\0{answer}".encode("utf-8")).hexdigest()
+
+    def get(self, question, answer):
+        return self.data.get(self._key(question, answer))
+
+    def put(self, question, answer, score):
+        if score is None:
+            return
+        self.data[self._key(question, answer)] = score
+        self.path.write_text(json.dumps(self.data))
 
 
 def now():
@@ -134,9 +158,22 @@ def validate(run):
                                "categories": {r["id"]: r.get("category", "other") for r in prompts}}
     if run.judge and vt.get("judge", True):
         text = {r["id"]: r["prompt"] for r in prompts}
+        cache = JudgeCache(run.wd / f"judge_cache{'-dryrun' if run.tools.dry_run else ''}.json",
+                           getattr(run.judge, "model", "dry-run"))
         for name in variants(run.t):
-            print(f"  Judging {name}")
-            scores = {i: run.judge.score(text[i], ans) for i, ans in answers[name].items()}
+            todo = sum(cache.get(text[i], a) is None for i, a in answers[name].items())
+            print(f"  Judging {name}: {len(answers[name]) - todo} cached, {todo} to score")
+            scores, t0, done = {}, time.time(), 0
+            for i, ans in answers[name].items():
+                s = cache.get(text[i], ans)
+                if s is None:
+                    s = run.judge.score(text[i], ans)
+                    cache.put(text[i], ans, s)
+                    done += 1
+                    if done % 10 == 0 or done == todo:
+                        left = (time.time() - t0) / done * (todo - done)
+                        print(f"    {done}/{todo} scored, about {left / 60:.0f} min left")
+                scores[i] = s
             ok = [x for x in scores.values() if x is not None]
             mean = sum(ok) / len(ok) if ok else None
             sd = (sum((x - mean) ** 2 for x in ok) / (len(ok) - 1)) ** 0.5 if len(ok) > 1 else None
