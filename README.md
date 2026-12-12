@@ -137,17 +137,35 @@ about 15 to 20 minutes. If the judge is rate limited anyway, it waits as long as
 Scores are cached in `work/<model>/judge_cache.json`, keyed by judge model, prompt and answer. An answer that is the
 same across variants is scored only once, and a rerun after a stop picks up where it left off.
 
+## Load test and capacity plan
+
+`deliver.py loadtest` sweeps the live endpoint across concurrency, prompt length and output length, and records TTFT
+p50/p95/p99, per-user decode speed, aggregate throughput and errors to `runs/loadtest/` (JSON per request, CSV per
+cell). It then writes a capacity report against the SLO in the template's `capacity` section: the most users that
+meet it, a planned load with headroom, any throughput cliff, and cost per million tokens under stated assumptions.
+`--np 4,8,16` relaunches llama-server with each slot count. The plan and its H100 extrapolation are in
+[docs/capacity-plan.md](docs/capacity-plan.md).
+
+Try it against a simulated server first (fake numbers, labeled), then the real endpoint:
+
+```bat
+python deliver.py loadtest --template templates\qwen2.5-1.5b-instruct.yaml --dry-run
+python deliver.py loadtest --template templates\qwen2.5-1.5b-instruct.yaml --np 4,8,16
+```
+
 ## Tests
 
 `python -m pytest tests` runs the metrics, the judge parser, the gate rules (judge decides, divergence as warning or
 fallback blocker, the confidence interval, tie-breaks) and the whole pipeline in dry-run mode, including a gate that
-blocks every variant.
+blocks every variant, plus the load tester (stream timing, percentiles, a sweep on a simulated server) and the
+capacity math.
 
 ## Roadmap
 
 - **Platform qualification:** run the same template on an NVIDIA H100 as a "new GPU platform" and write a go/no-go
   qualification report against the AMD baseline.
-- **Capacity plan:** turn measured throughput into GPU counts and monthly cost for a traffic forecast.
+- **Capacity plan:** load-test tool and plan written ([docs/capacity-plan.md](docs/capacity-plan.md)); measured
+  results pending the first sweep.
 - **Incident game day:** break the serving path on purpose and write the postmortem and triage runbook.
 - **Delivery plan:** the critical path and dependency graph for onboarding a model onto new hardware, with planned
   vs. actual stage times from `runs/`.
