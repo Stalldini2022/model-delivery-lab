@@ -153,12 +153,39 @@ python deliver.py loadtest --template templates\qwen2.5-1.5b-instruct.yaml --dry
 python deliver.py loadtest --template templates\qwen2.5-1.5b-instruct.yaml --np 4,8,16
 ```
 
+## Operations and incident game day
+
+Once an endpoint is serving, `deliver.py` also runs it:
+
+- `restart` relaunches the deployed variant after checking its file against the catalog's sha256, and refuses a
+  damaged file or a gate-rejected variant.
+- `rollback` serves the previous good deployment, else the next variant that passed the gate, else the reference.
+- `verify` checks every model file against the catalog.
+- `monitor` probes the endpoint every 2 s (health, a 32-token answer, and a long-prompt canary with a model-identity
+  check), logs UP / DEGRADED / DOWN to `runs/gameday/`, and can restart or roll back by itself with `--heal`.
+- `drill <scenario>` injects one fault (kill, overload, bad-config, port-conflict, corrupt-model, slow-gpu,
+  judge-429, judge-down, redeploy), touching only what the pipeline owns, and `drill clear` undoes it.
+- `report` turns the logs into time to detect, time to recover and error-budget burn per scenario.
+
+The [runbook](docs/runbook.md) covers symptoms, triage, rollback and comms, plus the three real incidents from the
+first run. The [game-day plan](docs/game-day-plan.md) sets out the scenarios, the SLO (99% of probes UP, 432 bad
+minutes a month) and the safety rules, and [game-day-results.md](docs/game-day-results.md) is the template for what
+was measured.
+
+```bat
+python deliver.py monitor templates\qwen2.5-1.5b-instruct.yaml
+python deliver.py drill kill templates\qwen2.5-1.5b-instruct.yaml
+python deliver.py restart templates\qwen2.5-1.5b-instruct.yaml
+python deliver.py report
+```
+
 ## Tests
 
 `python -m pytest tests` runs the metrics, the judge parser, the gate rules (judge decides, divergence as warning or
 fallback blocker, the confidence interval, tie-breaks) and the whole pipeline in dry-run mode, including a gate that
 blocks every variant, plus the load tester (stream timing, percentiles, a sweep on a simulated server) and the
-capacity math.
+capacity math, plus restart and rollback (bad config, damaged file, gate-rejected variant), the drills' undo, the
+judge drills, the health probe against a fake server, and the game-day report math.
 
 ## Roadmap
 
@@ -166,6 +193,7 @@ capacity math.
   qualification report against the AMD baseline.
 - **Capacity plan:** done for the laptop ([docs/capacity-plan.md](docs/capacity-plan.md)): 8 users within the SLO
   at `-np 8` with short prompts, 2 with long prompts. Next: a measured H100 curve to replace the estimates.
-- **Incident game day:** break the serving path on purpose and write the postmortem and triage runbook.
+- **Incident game day:** tooling, runbook and plan written ([docs/game-day-plan.md](docs/game-day-plan.md)); measured
+  results pending the first game day.
 - **Delivery plan:** the critical path and dependency graph for onboarding a model onto new hardware, with planned
   vs. actual stage times from `runs/`.

@@ -38,8 +38,9 @@ def _is_rate_limit(exc):
 
 
 class Judge:
-    def __init__(self, model, base_url, max_tokens=500, rpm=18, sleep=time.sleep, clock=time.monotonic):
-        key = (os.environ.get("OPENROUTER_API_KEY") or "").strip().strip('"')  # cmd keeps quotes and trailing spaces
+    def __init__(self, model, base_url, max_tokens=500, rpm=18, sleep=time.sleep, clock=time.monotonic, api_key=None):
+        # api_key is only for local drills against a fake server; the real key comes from the environment.
+        key = api_key or (os.environ.get("OPENROUTER_API_KEY") or "").strip().strip('"')  # cmd keeps quotes, spaces
         if not key:
             raise SystemExit("Set OPENROUTER_API_KEY in this window to use the judge, or run with --skip-judge.")
         from openai import OpenAI
