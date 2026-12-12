@@ -78,3 +78,28 @@ def test_prefer_fastest(tmp_path):
     for stage in ["fetch", "convert", "quantize", "benchmark", "validate", "gate"]:
         STAGE_FUNCS[stage](run)
     assert run.state["gate"]["promoted"] == "Q4_K_M"
+
+
+class _BrokenJudge:
+    def score(self, question, answer):
+        return None
+
+
+def test_broken_judge_stops_validation(tmp_path):
+    run = _run(tmp_path)
+    run.judge = _BrokenJudge()
+    for stage in ("fetch", "convert", "quantize", "benchmark"):
+        STAGE_FUNCS[stage](run)
+    with pytest.raises(SystemExit, match="judge scored only 0"):
+        STAGE_FUNCS["validate"](run)
+
+
+def test_real_server_refuses_a_busy_port(tmp_path):
+    import socket
+    from delivery.tools import RealTools
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        port = sock.getsockname()[1]
+        with pytest.raises(SystemExit, match="already in use"):
+            RealTools({"llama_cpp_bin": str(tmp_path)}).start_server("m.gguf", port, 1, 4096, tmp_path / "s.log")

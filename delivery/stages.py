@@ -4,6 +4,7 @@ fetch -> convert -> quantize -> benchmark -> validate -> gate -> deploy -> catal
 """
 import datetime as dt
 import json
+import time
 from pathlib import Path
 
 from .config import ROOT, gguf_path, variants
@@ -137,6 +138,10 @@ def validate(run):
             run.v(name)["quality"] = {"mean": round(sum(ok) / len(ok), 2) if ok else None,
                                       "scored": len(ok), "unparseable": len(scores) - len(ok)}
             print(f"    mean score {run.v(name)['quality']['mean']}")
+            if len(ok) < len(scores) / 2:
+                # A broken judge (bad key, wrong model, empty replies) must not look like "not judged, pass".
+                raise SystemExit(f"The judge scored only {len(ok)} of {len(scores)} answers for {name}. "
+                                 "Check the key and judge_model, or rerun with --skip-judge.")
     else:
         for name in variants(run.t):
             run.v(name)["quality"] = {"mean": None, "note": "not judged"}
@@ -189,6 +194,12 @@ def deploy(run):
     if not chosen:
         raise SystemExit("Nothing to deploy: no variant passed the gate.")
     sv = run.t["serve"]
+    pid_file = run.wd / "server.pid"
+    if pid_file.exists() and not run.tools.dry_run:  # replace the endpoint from an earlier run
+        print(f"  Stopping the earlier endpoint (pid {pid_file.read_text().strip()})")
+        run.tools.stop_server(pid=pid_file.read_text().strip())
+        pid_file.unlink()
+        time.sleep(2)  # let Windows release the port
     log = run.wd / f"serve-{chosen}.log"
     print(f"  Serving {chosen} on port {sv['port']} ({sv['parallel']} parallel slots)")
     proc = run.tools.start_server(run.path(chosen), sv["port"], sv["parallel"], sv["ctx_per_slot"], log)

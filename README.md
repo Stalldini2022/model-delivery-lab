@@ -68,12 +68,28 @@ Paths live in `settings.yaml` (override in `settings.local.yaml`, which is not c
 
 ## Run
 
+Run each command on its own line. Don't paste the explanations: in cmd, anything after a command (even `::`)
+becomes part of it.
+
+Check the wiring with fake tools (seconds, no downloads):
+
 ```bat
-python deliver.py run templates\qwen2.5-1.5b-instruct.yaml --dry-run    :: fake tools, seconds, checks the wiring
-set OPENROUTER_API_KEY=...                                              :: only needed for judge scores
-python deliver.py run templates\qwen2.5-1.5b-instruct.yaml              :: the real thing
-python deliver.py status                                                :: the catalog
-python deliver.py stop templates\qwen2.5-1.5b-instruct.yaml            :: stop the endpoint
+python deliver.py run templates\qwen2.5-1.5b-instruct.yaml --dry-run
+```
+
+For judge scores, set the key in this window only (the quotes keep stray spaces out of the value; it is never written
+to a file):
+
+```bat
+set "OPENROUTER_API_KEY=your-key-here"
+```
+
+The real thing, then the catalog, then stop the endpoint:
+
+```bat
+python deliver.py run templates\qwen2.5-1.5b-instruct.yaml
+python deliver.py status
+python deliver.py stop templates\qwen2.5-1.5b-instruct.yaml
 ```
 
 Rerun part of a launch with `--from validate` or `--stages gate,catalog`. Skip judge scores with `--skip-judge`.
