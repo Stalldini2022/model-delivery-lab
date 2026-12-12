@@ -14,6 +14,9 @@ import sys
 import time
 from pathlib import Path
 
+# Windows decodes child output as cp1252 by default; llama.cpp and Python tools write UTF-8.
+TEXT = {"text": True, "encoding": "utf-8", "errors": "replace"}
+
 
 def exe(bin_dir, name):
     for cand in (Path(bin_dir) / f"{name}.exe", Path(bin_dir) / name):
@@ -36,7 +39,7 @@ def sha256(path, chunk=1 << 20):
 def load_flags(tool):
     """This build's flag for loading without memory-mapping (names have changed between builds)."""
     try:
-        text = subprocess.run([tool, "--help"], capture_output=True, text=True, timeout=60)
+        text = subprocess.run([tool, "--help"], capture_output=True, timeout=60, **TEXT)
         text = text.stdout + text.stderr
     except Exception:
         return []
@@ -72,9 +75,10 @@ class RealTools:
             raise SystemExit(f"{script} not found. Clone llama.cpp to {src} (see README).")
         env = dict(os.environ)
         env["PYTHONPATH"] = str(src / "gguf-py") + os.pathsep + env.get("PYTHONPATH", "")
+        env["PYTHONIOENCODING"] = "utf-8"  # piped output on Windows is cp1252 otherwise
         cmd = [sys.executable, str(script), str(hf_dir), "--outfile", str(out_file), "--outtype", outtype]
         print("    " + " ".join(cmd))
-        r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+        r = subprocess.run(cmd, env=env, capture_output=True, **TEXT)
         if r.returncode != 0:
             raise SystemExit(f"Conversion failed:\n{r.stderr[-3000:]}")
 
@@ -82,7 +86,7 @@ class RealTools:
     def quantize(self, src_file, out_file, qtype):
         cmd = [exe(self.bin, "llama-quantize"), str(src_file), str(out_file), qtype]
         print("    " + " ".join(cmd))
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, **TEXT)
         if r.returncode != 0:
             raise SystemExit(f"Quantize to {qtype} failed:\n{r.stderr[-3000:]}")
 
@@ -92,7 +96,7 @@ class RealTools:
         cmd = [tool, "-m", str(model_file), "-ngl", "99", "-r", str(reps), "-p", "512", "-n", "128",
                "-o", "json"] + load_flags(tool)
         print("    " + " ".join(cmd))
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, **TEXT)
         if r.returncode != 0:
             raise SystemExit(f"llama-bench failed:\n{r.stderr[-3000:]}")
         out = {}
@@ -104,7 +108,18 @@ class RealTools:
         return out
 
     # -- server ------------------------------------------------------------
+    @staticmethod
+    def port_in_use(port):
+        import socket
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(1)
+            return sock.connect_ex(("127.0.0.1", int(port))) == 0
+
     def start_server(self, model_file, port, parallel, ctx_per_slot, log_file):
+        if self.port_in_use(port):
+            # Otherwise the old server answers /health and every request, and results are silently wrong.
+            raise SystemExit(f"Port {port} is already in use (an earlier llama-server?). "
+                             f"Stop it first, e.g. python deliver.py stop <template>, or taskkill /IM llama-server.exe /F")
         tool = exe(self.bin, "llama-server")
         cmd = [tool, "-m", str(model_file), "-ngl", "99", "-np", str(parallel), "-c", str(parallel * ctx_per_slot),
                "--host", "127.0.0.1", "--port", str(port)] + load_flags(tool)
@@ -151,7 +166,9 @@ class RealTools:
             return
         if pid:
             if os.name == "nt":
-                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+                # Only kill it if that pid is still a llama-server (Windows reuses pids).
+                subprocess.run(["taskkill", "/PID", str(pid), "/FI", "IMAGENAME eq llama-server.exe", "/F"],
+                               capture_output=True)
             else:
                 try:
                     os.kill(int(pid), 15)
